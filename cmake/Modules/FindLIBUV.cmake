@@ -2,7 +2,7 @@ if (CMAKE_BUILD_TYPE STREQUAL "Debug")
 
   find_path(LIBUV_INCLUDE_DIR uv.h
     PATHS
-    ${CMAKE_INSTALL_PREFIX}/include
+    ${CMAKE_INSTALL_PREFIX}/include/libuv
     /usr/local/include
     ~/local/include
   )
@@ -19,7 +19,7 @@ else()
 
   find_path(LIBUV_INCLUDE_DIR uv.h
     PATHS
-    ${CMAKE_INSTALL_PREFIX}/include
+    ${CMAKE_INSTALL_PREFIX}/include/libuv
     /usr/local/include
     ~/local/include
   )
