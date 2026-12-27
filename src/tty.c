@@ -29,9 +29,10 @@ static int luv_new_tty(lua_State* L) {
   uv_file fd = luaL_checkinteger(L, 1);
   luaL_checktype(L, 2, LUA_TBOOLEAN);
   readable = lua_toboolean(L, 2);
-  handle = (uv_tty_t*)luv_newuserdata(L, sizeof(*handle));
+  handle = (uv_tty_t*)luv_newuserdata(L, uv_handle_size(UV_TTY));
   ret = uv_tty_init(ctx->loop, handle, fd, readable);
   if (ret < 0) {
+    free(handle);
     lua_pop(L, 1);
     return luv_error(L, ret);
   }
@@ -39,9 +40,32 @@ static int luv_new_tty(lua_State* L) {
   return 1;
 }
 
+static int luv_check_tty_mode(lua_State *L, int i) {
+#if LUV_UV_VERSION_GEQ(1, 51, 0)
+  const char* modes[] = { "normal", "raw", "io", "raw_vt", NULL};
+#else
+  const char* modes[] = { "normal", "raw", "io", NULL};
+#endif
+  int mode;
+
+  if (lua_isnumber(L, i))
+    mode = lua_tonumber(L, i);
+  else
+    mode = luaL_checkoption(L, i, NULL, modes);
+
+#if LUV_UV_VERSION_GEQ(1, 51, 0)
+  luaL_argcheck(L, mode >= UV_TTY_MODE_NORMAL && mode <= UV_TTY_MODE_RAW_VT,
+      i, "Unknown tty mode value");
+#elif LUV_UV_VERSION_GEQ(1, 2, 0)
+  luaL_argcheck(L, mode >= UV_TTY_MODE_NORMAL && mode <= UV_TTY_MODE_IO,
+      i, "Unknown tty mode value");
+#endif
+  return mode;
+}
+
 static int luv_tty_set_mode(lua_State* L) {
   uv_tty_t* handle = luv_check_tty(L, 1);
-  int mode = luaL_checkinteger(L, 2);
+  int mode = luv_check_tty_mode(L, 2);
   int ret = uv_tty_set_mode(handle, mode);
   return luv_result(L, ret);
 }

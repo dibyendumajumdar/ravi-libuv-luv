@@ -73,7 +73,6 @@ ENDIF()
 if ( WIN32 AND NOT CYGWIN )
   set ( LJVM_MODE peobj )
 elseif ( APPLE )
-  set ( CMAKE_EXE_LINKER_FLAGS "-pagezero_size 10000 -image_base 100000000 ${CMAKE_EXE_LINKER_FLAGS}" )
   set ( LJVM_MODE machasm )
 else ()
   set ( LJVM_MODE elfasm )
@@ -152,6 +151,12 @@ SET(DASM_ARCH ${TARGET_LJARCH})
 SET(DASM_FLAGS)
 SET(TARGET_ARCH)
 LIST(APPEND TARGET_ARCH "LUAJIT_TARGET=LUAJIT_ARCH_${TARGET_LJARCH}")
+LJ_TEST_ARCH_VALUE(LJ_LE 1)
+IF(LJ_LE_1)
+  SET(DASM_FLAGS ${DASM_FLAGS} -D ENDIAN_LE)
+ELSE()
+  SET(DASM_FLAGS ${DASM_FLAGS} -D ENDIAN_BE)
+ENDIF()
 LJ_TEST_ARCH_VALUE(LJ_ARCH_BITS 64)
 IF(LJ_ARCH_BITS_64)
   SET(DASM_FLAGS ${DASM_FLAGS} -D P64)
@@ -182,6 +187,11 @@ IF(NOT LJ_ABI_SOFTFP_1)
 ELSE()
   LIST(APPEND TARGET_ARCH "LJ_ABI_SOFTFP=1")
 ENDIF()
+LJ_TEST_ARCH_VALUE(LJ_NO_UNWIND 1)
+IF(LJ_NO_UNWIND_1)
+  SET(DASM_FLAGS ${DASM_FLAGS} -D NO_UNWIND)
+  LIST(APPEND TARGET_ARCH "LUAJIT_NO_UNWIND=1")
+ENDIF()
 IF(WIN32)
   SET(DASM_FLAGS ${DASM_FLAGS} -LN -D WIN)
 ENDIF()
@@ -202,6 +212,42 @@ IF(TARGET_LJARCH STREQUAL "ppc")
   ENDIF()
 ENDIF()
 
+IF(APPLE)
+  SET(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -DLUAJIT_UNWIND_EXTERNAL")
+ELSEIF(NOT WIN32)
+  IF(NOT LJ_NO_UNWIND_1)
+    # Find out whether the target toolchain always generates unwind tables.
+    MESSAGE(STATUS "Checking if the toolchain always generates unwind tables")
+    SET(TOOLCHAIN_GENERATES_UNWIND_TABLES 0)
+    SET(TMPUNWIND_DIR "${CMAKE_BINARY_DIR}${CMAKE_FILES_DIRECTORY}/CMakeTmp")
+    file(WRITE "${TMPUNWIND_DIR}/tmpunwind.c" "extern void b(void);int a(void){b();return 0;}")
+    # This seems flimsy; it would be better to use something like CMake's try_compile but
+    # there doesn't seem to be a way to avoid linking when using try_compile so this particular
+    # code can't use it (at least without modifying the test code)
+    execute_process(COMMAND "${CMAKE_C_COMPILER}" -c -x c "${TMPUNWIND_DIR}/tmpunwind.c" -o "${TMPUNWIND_DIR}/tmpunwind.o"
+      RESULT_VARIABLE UNWIND_TEST_ERRORED)
+    IF(UNWIND_TEST_ERRORED EQUAL 0)
+      # Use STRINGS here so that CMake doesn't stop reading the file once it hits a NUL character.
+      # Note: STRINGS skips all non-ASCII/binary bytes, but that's okay since we're only checking
+      #       for the presence of some ASCII strings.
+      file(STRINGS "${TMPUNWIND_DIR}/tmpunwind.o" TMPUNWIND_O)
+      string(FIND "${TMPUNWIND_O}" "eh_frame" EH_FRAME_FOUND)
+      string(FIND "${TMPUNWIND_O}" "__unwind_info" UNWIND_INFO_FOUND)
+      IF(EH_FRAME_FOUND GREATER -1 OR UNWIND_INFO_FOUND GREATER -1)
+        SET(TOOLCHAIN_GENERATES_UNWIND_TABLES 1)
+      ENDIF()
+    ENDIF()
+
+    IF(TOOLCHAIN_GENERATES_UNWIND_TABLES)
+      SET(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -DLUAJIT_UNWIND_EXTERNAL")
+      MESSAGE(STATUS "Toolchain does generate unwind tables")
+    ELSE()
+      MESSAGE(STATUS "Toolchain does not generate unwind tables")
+    ENDIF()
+  ENDIF()
+ENDIF()
+
+
 add_executable(minilua ${LUAJIT_DIR}/src/host/minilua.c)
 SET_TARGET_PROPERTIES(minilua PROPERTIES COMPILE_DEFINITIONS "${TARGET_ARCH}")
 CHECK_LIBRARY_EXISTS(m sin "" MINILUA_USE_LIBM)
@@ -209,9 +255,25 @@ if(MINILUA_USE_LIBM)
   TARGET_LINK_LIBRARIES(minilua m)
 endif()
 
+set(GIT_FORMAT %ct)
+if (CMAKE_HOST_SYSTEM_NAME STREQUAL "Windows")
+  set(GIT_FORMAT %%ct)
+endif()
+add_custom_command(OUTPUT ${LUAJIT_DIR}/src/luajit_relver.txt
+  COMMAND git show -s --format=${GIT_FORMAT} > ${LUAJIT_DIR}/src/luajit_relver.txt
+  WORKING_DIRECTORY ${LUAJIT_DIR}
+)
+
+add_custom_command(OUTPUT ${LUAJIT_DIR}/src/luajit.h
+  COMMAND minilua host/genversion.lua
+  WORKING_DIRECTORY ${LUAJIT_DIR}/src
+  DEPENDS ${LUAJIT_DIR}/src/luajit_rolling.h
+  DEPENDS ${LUAJIT_DIR}/src/luajit_relver.txt
+)
+
 add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/buildvm_arch.h
   COMMAND minilua ${LUAJIT_DIR}/dynasm/dynasm.lua ${DASM_FLAGS} -o ${CMAKE_CURRENT_BINARY_DIR}/buildvm_arch.h ${LUAJIT_DIR}/src/vm_${DASM_ARCH}.dasc
-  DEPENDS ${LUAJIT_DIR}/dynasm/dynasm.lua minilua
+  DEPENDS ${LUAJIT_DIR}/dynasm/dynasm.lua minilua ${LUAJIT_DIR}/src/luajit.h
 )
 
 ## Source Lists
@@ -227,6 +289,7 @@ SET(SRC_LJLIB
   ${LUAJIT_DIR}/src/lib_debug.c
   ${LUAJIT_DIR}/src/lib_jit.c
   ${LUAJIT_DIR}/src/lib_ffi.c
+  ${LUAJIT_DIR}/src/lib_buffer.c
 )
 
 SET(SRC_LIBAUX

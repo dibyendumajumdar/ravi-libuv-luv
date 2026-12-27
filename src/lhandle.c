@@ -53,6 +53,13 @@ static luv_handle_t* luv_setup_handle(lua_State* L, luv_ctx_t* ctx) {
   data->ctx = ctx;
   data->extra = NULL;
   data->extra_gc = NULL;
+
+  // record data in handle registry
+  lua_getfield(L, LUA_REGISTRYINDEX, luv_handle_key);
+  lua_pushboolean(L, 1);
+  lua_rawsetp(L, -2, data);
+  lua_pop(L, 1);
+
   return data;
 }
 
@@ -98,14 +105,17 @@ static void luv_call_callback(lua_State* L, luv_handle_t* data, luv_callback_id 
       lua_insert(L, -1 - nargs);
     }
 
-    ctx->pcall(L, nargs, 0, 0);
+    ctx->cb_pcall(L, nargs, 0, 0);
   }
 }
 
 static void luv_unref_handle(lua_State* L, luv_handle_t* data) {
   luaL_unref(L, LUA_REGISTRYINDEX, data->ref);
+  data->ref = LUA_NOREF;
   luaL_unref(L, LUA_REGISTRYINDEX, data->callbacks[0]);
+  data->callbacks[0] = LUA_NOREF;
   luaL_unref(L, LUA_REGISTRYINDEX, data->callbacks[1]);
+  data->callbacks[1] = LUA_NOREF;
 }
 
 static void luv_find_handle(lua_State* L, luv_handle_t* data) {

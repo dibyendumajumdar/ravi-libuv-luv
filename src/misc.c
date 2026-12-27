@@ -57,14 +57,34 @@ static void luv_prep_buf(lua_State *L, int idx, uv_buf_t *pbuf) {
 static uv_buf_t* luv_prep_bufs(lua_State* L, int index, size_t *count, int **refs) {
   uv_buf_t *bufs;
   size_t i;
-  *count = lua_rawlen(L, index);
+  size_t cnt;
+  cnt = lua_rawlen(L, index);
+  if (cnt == 0) {
+    luaL_argerror(L, index, "expected non-empty table of strings");
+    return NULL;
+  }
+  *count = cnt;
   bufs = (uv_buf_t*)malloc(sizeof(uv_buf_t) * *count);
+  if (!bufs) luaL_error(L, "Failed to allocate buffer array");
   int *refs_array = NULL;
-  if (refs)
+  if (refs) {
     refs_array = (int*)malloc(sizeof(int) * (*count + 1));
+    if (!refs_array) {
+      free(bufs);
+      luaL_error(L, "Failed to allocate refs array");
+    }
+  }
   for (i = 0; i < *count; ++i) {
     lua_rawgeti(L, index, i + 1);
     if (!lua_isstring(L, -1)) {
+      /* free already-accumulated refs and heap allocations before throwing */
+      if (refs_array) {
+        size_t j;
+        for (j = 0; j < i; ++j)
+          luaL_unref(L, LUA_REGISTRYINDEX, refs_array[j]);
+        free(refs_array);
+      }
+      free(bufs);
       luaL_argerror(L, index, lua_pushfstring(L, "expected table of strings, found %s in the table", luaL_typename(L, -1)));
       return NULL;
     }
@@ -99,6 +119,7 @@ static uv_buf_t* luv_check_bufs(lua_State* L, int index, size_t* count, luv_req_
   else if (lua_isstring(L, index)) {
     *count = 1;
     bufs = (uv_buf_t*)malloc(sizeof(uv_buf_t));
+    if (!bufs) luaL_error(L, "Failed to allocate buffer");
     luv_prep_buf(L, index, bufs);
     lua_pushvalue(L, index);
     req_data->data_ref = luaL_ref(L, LUA_REGISTRYINDEX);
@@ -119,6 +140,7 @@ static uv_buf_t* luv_check_bufs_noref(lua_State* L, int index, size_t* count) {
   else if (lua_isstring(L, index)) {
     *count = 1;
     bufs = (uv_buf_t*)malloc(sizeof(uv_buf_t));
+    if (!bufs) luaL_error(L, "Failed to allocate buffer");
     luv_prep_buf(L, index, bufs);
   }
   else {
@@ -165,61 +187,82 @@ static void luv_push_timeval_table(lua_State* L, const uv_timeval_t* t) {
   lua_setfield(L, -2, "usec");
 }
 
+static void luv_push_rusage_table(lua_State* L, const uv_rusage_t* rusage) {
+  lua_createtable(L, 0, 16);
+  // user CPU time used
+  luv_push_timeval_table(L, &rusage->ru_utime);
+  lua_setfield(L, -2, "utime");
+  // system CPU time used
+  luv_push_timeval_table(L, &rusage->ru_stime);
+  lua_setfield(L, -2, "stime");
+  // maximum resident set size
+  lua_pushinteger(L, rusage->ru_maxrss);
+  lua_setfield(L, -2, "maxrss");
+  // integral shared memory size
+  lua_pushinteger(L, rusage->ru_ixrss);
+  lua_setfield(L, -2, "ixrss");
+  // integral unshared data size
+  lua_pushinteger(L, rusage->ru_idrss);
+  lua_setfield(L, -2, "idrss");
+  // integral unshared stack size
+  lua_pushinteger(L, rusage->ru_isrss);
+  lua_setfield(L, -2, "isrss");
+  // page reclaims (soft page faults)
+  lua_pushinteger(L, rusage->ru_minflt);
+  lua_setfield(L, -2, "minflt");
+  // page faults (hard page faults)
+  lua_pushinteger(L, rusage->ru_majflt);
+  lua_setfield(L, -2, "majflt");
+  // swaps
+  lua_pushinteger(L, rusage->ru_nswap);
+  lua_setfield(L, -2, "nswap");
+  // block input operations
+  lua_pushinteger(L, rusage->ru_inblock);
+  lua_setfield(L, -2, "inblock");
+  // block output operations
+  lua_pushinteger(L, rusage->ru_oublock);
+  lua_setfield(L, -2, "oublock");
+  // IPC messages sent
+  lua_pushinteger(L, rusage->ru_msgsnd);
+  lua_setfield(L, -2, "msgsnd");
+  // IPC messages received
+  lua_pushinteger(L, rusage->ru_msgrcv);
+  lua_setfield(L, -2, "msgrcv");
+  // signals received
+  lua_pushinteger(L, rusage->ru_nsignals);
+  lua_setfield(L, -2, "nsignals");
+  // voluntary context switches
+  lua_pushinteger(L, rusage->ru_nvcsw);
+  lua_setfield(L, -2, "nvcsw");
+  // involuntary context switches
+  lua_pushinteger(L, rusage->ru_nivcsw);
+  lua_setfield(L, -2, "nivcsw");
+}
+
 static int luv_getrusage(lua_State* L) {
   uv_rusage_t rusage;
   int ret = uv_getrusage(&rusage);
   if (ret < 0) return luv_error(L, ret);
-  lua_createtable(L, 0, 16);
-  // user CPU time used
-  luv_push_timeval_table(L, &rusage.ru_utime);
-  lua_setfield(L, -2, "utime");
-  // system CPU time used
-  luv_push_timeval_table(L, &rusage.ru_stime);
-  lua_setfield(L, -2, "stime");
-  // maximum resident set size
-  lua_pushinteger(L, rusage.ru_maxrss);
-  lua_setfield(L, -2, "maxrss");
-  // integral shared memory size
-  lua_pushinteger(L, rusage.ru_ixrss);
-  lua_setfield(L, -2, "ixrss");
-  // integral unshared data size
-  lua_pushinteger(L, rusage.ru_idrss);
-  lua_setfield(L, -2, "idrss");
-  // integral unshared stack size
-  lua_pushinteger(L, rusage.ru_isrss);
-  lua_setfield(L, -2, "isrss");
-  // page reclaims (soft page faults)
-  lua_pushinteger(L, rusage.ru_minflt);
-  lua_setfield(L, -2, "minflt");
-  // page faults (hard page faults)
-  lua_pushinteger(L, rusage.ru_majflt);
-  lua_setfield(L, -2, "majflt");
-  // swaps
-  lua_pushinteger(L, rusage.ru_nswap);
-  lua_setfield(L, -2, "nswap");
-  // block input operations
-  lua_pushinteger(L, rusage.ru_inblock);
-  lua_setfield(L, -2, "inblock");
-  // block output operations
-  lua_pushinteger(L, rusage.ru_oublock);
-  lua_setfield(L, -2, "oublock");
-  // IPC messages sent
-  lua_pushinteger(L, rusage.ru_msgsnd);
-  lua_setfield(L, -2, "msgsnd");
-  // IPC messages received
-  lua_pushinteger(L, rusage.ru_msgrcv);
-  lua_setfield(L, -2, "msgrcv");
-  // signals received
-  lua_pushinteger(L, rusage.ru_nsignals);
-  lua_setfield(L, -2, "nsignals");
-  // voluntary context switches
-  lua_pushinteger(L, rusage.ru_nvcsw);
-  lua_setfield(L, -2, "nvcsw");
-  // involuntary context switches
-  lua_pushinteger(L, rusage.ru_nivcsw);
-  lua_setfield(L, -2, "nivcsw");
+  luv_push_rusage_table(L, &rusage);
   return 1;
 }
+
+#if LUV_UV_VERSION_GEQ(1, 50, 0)
+static int luv_getrusage_thread(lua_State *L) {
+  uv_rusage_t rusage;
+  int ret = uv_getrusage_thread(&rusage);
+  if (ret < 0) return luv_error(L, ret);
+  luv_push_rusage_table(L, &rusage);
+  return 1;
+}
+#endif
+
+#if LUV_UV_VERSION_GEQ(1, 44, 0)
+static int luv_available_parallelism(lua_State* L) {
+  lua_pushinteger(L, uv_available_parallelism());
+  return 1;
+}
+#endif
 
 static int luv_cpu_info(lua_State* L) {
   uv_cpu_info_t* cpu_infos = NULL;
@@ -263,7 +306,8 @@ static int luv_interface_addresses(lua_State* L) {
   char ip[INET6_ADDRSTRLEN];
   char netmask[INET6_ADDRSTRLEN];
 
-  uv_interface_addresses(&interfaces, &count);
+  int ret = uv_interface_addresses(&interfaces, &count);
+  if (ret < 0) return luv_error(L, ret);
 
   lua_newtable(L);
 
@@ -366,14 +410,15 @@ static int luv_os_get_passwd(lua_State* L) {
     lua_pushstring(L, pwd.username);
     lua_setfield(L, -2, "username");
   }
-  if (pwd.uid >= 0) {
-    lua_pushinteger(L, pwd.uid);
-    lua_setfield(L, -2, "uid");
-  }
-  if (pwd.gid >= 0) {
-    lua_pushinteger(L, pwd.gid);
-    lua_setfield(L, -2, "gid");
-  }
+  // From the uv_os_get_passwd docs:
+  // "On Windows, uid and gid are set to -1 and have no meaning"
+  // so we omit these fields on Windows.
+#ifndef _WIN32
+  lua_pushinteger(L, pwd.uid);
+  lua_setfield(L, -2, "uid");
+  lua_pushinteger(L, pwd.gid);
+  lua_setfield(L, -2, "gid");
+#endif
   if (pwd.shell) {
     lua_pushstring(L, pwd.shell);
     lua_setfield(L, -2, "shell");
@@ -405,7 +450,7 @@ static int luv_get_free_memory(lua_State* L) {
 }
 
 static int luv_hrtime(lua_State* L) {
-  lua_pushnumber(L, uv_hrtime());
+  lua_pushinteger(L, uv_hrtime());
   return 1;
 }
 
@@ -466,7 +511,14 @@ static int luv_os_getenv(lua_State* L) {
   const char* name = luaL_checkstring(L, 1);
   size_t size = luaL_optinteger(L, 2, LUAL_BUFFERSIZE);
   char *buff = malloc(size);
+  if (!buff) return luaL_error(L, "Failed to allocate env buffer");
   int ret = uv_os_getenv(name, buff, &size);
+  if (ret == UV_ENOBUFS) {
+    /* size has been updated with the required length; reallocate and retry */
+    buff = realloc(buff, size);
+    if (!buff) return luaL_error(L, "Failed to allocate env buffer");
+    ret = uv_os_getenv(name, buff, &size);
+  }
   if (ret == 0) {
     lua_pushlstring(L, buff, size);
     ret = 1;
@@ -522,7 +574,7 @@ static int luv_if_indextoname(lua_State* L) {
   size_t scoped_addr_len = sizeof(scoped_addr);
   unsigned int ifindex = (unsigned int)luaL_checkinteger(L, 1);
 
-  int ret = uv_if_indextoname(ifindex - 1, scoped_addr, &scoped_addr_len);
+  int ret = uv_if_indextoname(ifindex, scoped_addr, &scoped_addr_len);
   if (ret == 0) {
     lua_pushlstring(L, scoped_addr, scoped_addr_len);
     ret = 1;
@@ -537,7 +589,7 @@ static int luv_if_indextoiid(lua_State* L) {
   size_t interface_id_len = sizeof(interface_id);
   unsigned int ifindex = (unsigned int)luaL_checkinteger(L, 1);
 
-  int ret = uv_if_indextoiid(ifindex - 1, interface_id, &interface_id_len);
+  int ret = uv_if_indextoiid(ifindex, interface_id, &interface_id_len);
   if (ret == 0) {
     lua_pushlstring(L, interface_id, interface_id_len);
     ret = 1;
@@ -655,14 +707,17 @@ static int luv_os_environ(lua_State* L) {
 #endif
 
 static int luv_sleep(lua_State* L) {
-  unsigned int msec = luaL_checkinteger(L, 1);
+  int msec = luaL_checkinteger(L, 1);
+  if (msec < 0)
+    msec = 0;
+
 #if LUV_UV_VERSION_GEQ(1, 34, 0)
-  uv_sleep(msec);
+  uv_sleep((unsigned int)msec);
 #else
 #ifdef _WIN32
-  Sleep(msec);
+  Sleep((unsigned int)msec);
 #else
-  usleep(msec * 1000);
+  usleep((unsigned int)msec * 1000);
 #endif
 #endif
   return 0;
@@ -728,7 +783,7 @@ static int luv_random(lua_State* L) {
     // ref buffer
     int buf_ref = luaL_ref(L, LUA_REGISTRYINDEX);
 
-    uv_random_t* req = (uv_random_t*)lua_newuserdata(L, sizeof(*req));
+    uv_random_t* req = (uv_random_t*)lua_newuserdata(L, uv_req_size(UV_RANDOM));
     req->data = luv_setup_req(L, ctx, cb_ref);
     ((luv_req_t*)req->data)->req_ref = buf_ref;
 
@@ -741,4 +796,95 @@ static int luv_random(lua_State* L) {
     return luv_result(L, ret);
   }
 }
+#endif
+
+#if LUV_UV_VERSION_GEQ(1, 45, 0)
+static int luv_cpumask_size(lua_State* L) {
+  int ret = uv_cpumask_size();
+  if (ret < 0) return luv_error(L, ret);
+  lua_pushinteger(L, ret);
+  return 1;
+}
+
+static int luv_get_available_memory(lua_State* L) {
+  lua_pushnumber(L, uv_get_available_memory());
+  return 1;
+}
+
+// These are the same order as uv_clock_id which also starts at 0
+static const char *const luv_clock_id_opts[] = {
+  "monotonic", "realtime", NULL
+};
+
+static int luv_clock_gettime(lua_State* L) {
+  uv_clock_id clock_id = (uv_clock_id)luaL_checkoption(L, 1, NULL, luv_clock_id_opts);
+  uv_timespec64_t timespec;
+  int ret = uv_clock_gettime(clock_id, &timespec);
+  if (ret < 0) return luv_error(L, ret);
+  lua_createtable(L, 0, 2);
+  lua_pushinteger(L, timespec.tv_sec);
+  lua_setfield(L, -2, "sec");
+  lua_pushinteger(L, timespec.tv_nsec);
+  lua_setfield(L, -2, "nsec");
+  return 1;
+}
+#endif
+
+#if LUV_UV_VERSION_GEQ(1, 49, 0)
+
+static int luv_utf16_length_as_wtf8(lua_State* L) {
+  size_t sz;
+  const uint16_t *utf16 = (const uint16_t *)luaL_checklstring(L, 1, &sz);
+  ssize_t utf16_len = sz/2;
+  sz = uv_utf16_length_as_wtf8(utf16, utf16_len);
+  lua_pushinteger(L, sz);
+  return 1;
+}
+
+static int luv_utf16_to_wtf8(lua_State *L) {
+  int ret;
+  size_t sz;
+  char *wtf8;
+  const uint16_t *utf16 = (const uint16_t *)luaL_checklstring(L, 1, &sz);
+  ssize_t utf16_len = sz/2;
+  /* Note: Since `utf16_len` is provided, `sz` does not include a NUL terminator */
+  sz = uv_utf16_length_as_wtf8(utf16, utf16_len);
+  /* The wtf8_ptr must contain an extra space for an extra NUL after the result */
+  wtf8 = malloc(sz + 1);
+  if (wtf8 == NULL) return luaL_error(L, "out of memory");
+  /* Note: On success, *sz will not be modified */
+  ret = uv_utf16_to_wtf8(utf16, utf16_len, &wtf8, &sz);
+  if (ret == 0) {
+    lua_pushlstring(L, wtf8, sz);
+    ret = 1;
+  } else {
+    ret = luv_error(L, ret);
+  }
+  free(wtf8);
+  return ret;
+}
+
+static int luv_wtf8_length_as_utf16(lua_State *L) {
+  /* checkstring is guaranteed to return a NUL terminated string */
+  const char* wtf8 = luaL_checkstring(L, 1);
+  ssize_t ssz = uv_wtf8_length_as_utf16(wtf8);
+  /* The length includes a NUL terminator, but we return the length without the NUL terminator */
+  lua_pushinteger(L, ssz - 1);
+  return 1;
+}
+
+static int luv_wtf8_to_utf16(lua_State *L) {
+  size_t sz;
+  uint16_t *utf16;
+  const char* wtf8 = luaL_checklstring(L, 1, &sz);
+  ssize_t ssz = uv_wtf8_length_as_utf16(wtf8);
+  utf16 = malloc(ssz * 2);
+  if (utf16 == NULL) return luaL_error(L, "out of memory");
+  uv_wtf8_to_utf16(wtf8, utf16, ssz);
+  /* The returned string includes a NUL terminator, but we use Lua style string */
+  lua_pushlstring(L, (const char*)utf16, (ssz-1) * 2);
+  free(utf16);
+  return 1;
+}
+
 #endif

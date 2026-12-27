@@ -34,19 +34,20 @@ return require('lib/tap')(function (test)
   end)
 
   -- Test two concurrent timers
-  -- There is a small race condition, but there are 100ms of wiggle room.
-  -- 400ms is halfway between 100+200ms and 100+400ms
   test("timeout with interval", function (print, p, expect, uv)
     local a = uv.new_timer()
     local b = uv.new_timer()
-    uv.timer_start(a, 400, 0, expect(function ()
+    uv.timer_start(a, 200, 0, expect(function ()
       p("timeout", a)
-      uv.timer_stop(b)
       uv.close(a)
-      uv.close(b)
     end))
+    local count = 2
     uv.timer_start(b, 100, 200, expect(function ()
       p("interval", b)
+      count = count - 1
+      if count == 0 then
+        uv.close(b)
+      end
     end, 2))
   end)
 
@@ -113,5 +114,22 @@ return require('lib/tap')(function (test)
     assert(tiny_timer:get_due_in()==1)
     assert(huge_timer:get_due_in()==0xffff)
   end, "1.40.0")
+
+  test("start after close does not double unref callback", function(print, p, expect, uv)
+    local owner = uv.new_timer()
+    local closed = uv.new_timer()
+    closed:start(1000, 0, function() end)
+    closed:close()
+    uv.run()
+
+    owner:start(0, 0, expect(function()
+      owner:close()
+    end))
+
+    local ret, err = closed:start(0, 0, function()
+      error("callback of closed timer was called")
+    end)
+    assert(ret == nil and err:match("^EINVAL"), err)
+  end, "1.32.0")
 
 end)

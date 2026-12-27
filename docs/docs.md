@@ -15,7 +15,7 @@ Here is a small example showing a TCP echo server:
 local uv = require("luv") -- "luv" when stand-alone, "uv" in luvi apps
 
 local server = uv.new_tcp()
-server:bind("127.0.0.1", 1337)
+assert(server:bind("127.0.0.1", 1337))
 server:listen(128, function (err)
   assert(not err, err)
   local client = uv.new_tcp()
@@ -39,8 +39,8 @@ uv.run() -- an explicit run call is necessary outside of luvit
 The luv library contains a single Lua module referred to hereafter as `uv` for
 simplicity. This module consists mostly of functions with names corresponding to
 their original libuv versions. For example, the libuv function `uv_tcp_bind` has
-a luv version at `uv.tcp_bind`. Currently, only one non-function field exists:
-`uv.constants`, which is a table.
+a luv version at `uv.tcp_bind`. Currently, only two non-function fields exists:
+`uv.constants` and `uv.errno`, which are tables.
 
 ### Functions vs Methods
 
@@ -68,12 +68,12 @@ asynchronously; if no callback is provided, they behave synchronously.
 
 Some unique types are defined. These are not actual types in Lua, but they are
 used here to facilitate documenting consistent behavior:
-- `fail`: an assertable `nil, string, string` tuple (see [Error handling][])
+- `fail`: an assertable `nil, string, string` tuple (see [Error Handling][])
 - `callable`: a `function`; or a `table` or `userdata` with a `__call`
   metamethod
 - `buffer`: a `string` or a sequential `table` of `string`s
 - `threadargs`: variable arguments (`...`) of type `nil`, `boolean`, `number`,
-  `string`, or `userdata`
+  `string`, or `userdata`, numbers of argument limited to 9.
 
 ## Contents
 
@@ -82,8 +82,9 @@ within the context of luv's Lua API. Low-level implementation details and
 unexposed C functions and types are not documented here except for when they
 are relevant to behavior seen in the Lua module.
 
-- [Error handling][]
-- [Version checking][]
+- [Constants][]
+- [Error Handling][]
+- [Version Checking][]
 - [`uv_loop_t`][] — Event loop
 - [`uv_req_t`][] — Base request
 - [`uv_handle_t`][] — Base handle
@@ -109,14 +110,115 @@ are relevant to behavior seen in the Lua module.
 - [Miscellaneous utilities][]
 - [Metrics operations][]
 
+## Constants
+
+[Constants]: #constants
+
+As a Lua library, luv supports and encourages the use of lowercase strings to
+represent options. For example:
+```lua
+-- signal start with string input
+uv.signal_start("sigterm", function(signame)
+  print(signame) -- string output: "sigterm"
+end)
+```
+
+However, luv also superficially exposes libuv constants in a Lua table at
+`uv.constants` where its keys are uppercase constant names and their associated
+values are numbers defined internally by libuv. The values from this table may
+be supported as function arguments, but their use may not change the output
+type. For example:
+
+```lua
+-- signal start with integer input
+uv.signal_start(uv.constants.SIGTERM, function(signame)
+  print(signame) -- string output: "sigterm"
+end)
+```
+
+The uppercase constants defined in `uv.constants` that have associated
+lowercase option strings are listed below.
+
+### Address Families
+
+- `AF_UNIX`: "unix"
+- `AF_INET`: "inet"
+- `AF_INET6`: "inet6"
+- `AF_IPX`: "ipx"
+- `AF_NETLINK`: "netlink"
+- `AF_X25`: "x25"
+- `AF_AX25`: "as25"
+- `AF_ATMPVC`: "atmpvc"
+- `AF_APPLETALK`: "appletalk"
+- `AF_PACKET`: "packet"
+
+### Signals
+
+- `SIGHUP`: "sighup"
+- `SIGINT`: "sigint"
+- `SIGQUIT`: "sigquit"
+- `SIGILL`: "sigill"
+- `SIGTRAP`: "sigtrap"
+- `SIGABRT`: "sigabrt"
+- `SIGIOT`: "sigiot"
+- `SIGBUS`: "sigbus"
+- `SIGFPE`: "sigfpe"
+- `SIGKILL`: "sigkill"
+- `SIGUSR1`: "sigusr1"
+- `SIGSEGV`: "sigsegv"
+- `SIGUSR2`: "sigusr2"
+- `SIGPIPE`: "sigpipe"
+- `SIGALRM`: "sigalrm"
+- `SIGTERM`: "sigterm"
+- `SIGCHLD`: "sigchld"
+- `SIGSTKFLT`: "sigstkflt"
+- `SIGCONT`: "sigcont"
+- `SIGSTOP`: "sigstop"
+- `SIGTSTP`: "sigtstp"
+- `SIGBREAK`: "sigbreak"
+- `SIGTTIN`: "sigttin"
+- `SIGTTOU`: "sigttou"
+- `SIGURG`: "sigurg"
+- `SIGXCPU`: "sigxcpu"
+- `SIGXFSZ`: "sigxfsz"
+- `SIGVTALRM`: "sigvtalrm"
+- `SIGPROF`: "sigprof"
+- `SIGWINCH`: "sigwinch"
+- `SIGIO`: "sigio"
+- `SIGPOLL`: "sigpoll"
+- `SIGLOST`: "siglost"
+- `SIGPWR`: "sigpwr"
+- `SIGSYS`: "sigsys"
+
+### Socket Types
+
+- `SOCK_STREAM`: "stream"
+- `SOCK_DGRAM`: "dgram"
+- `SOCK_SEQPACKET`: "seqpacket"
+- `SOCK_RAW`: "raw"
+- `SOCK_RDM`: "rdm"
+
+### TTY Modes
+
+- `TTY_MODE_NORMAL`: "normal"
+- `TTY_MODE_RAW`: "raw"
+- `TTY_MODE_IO`: "io"
+- `TTY_MODE_RAW_VT`: "raw_vt"
+
+### FS Modification Times
+
+- `FS_UTIME_NOW`: "now"
+- `FS_UTIME_OMIT`: "omit"
+
 ## Error Handling
 
-[Error handling]: #error-handling
+[Error Handling]: #error-handling
 
-In libuv, errors are negative numbered constants; however, these errors and the
-functions used to handle them are not exposed to luv users. Instead, if an
-internal error is encountered, the luv function will return to the caller an
-assertable `nil, err, name` tuple.
+In libuv, errors are represented by negative numbered constants. While these
+constants are made available in the `uv.errno` table, they are not returned by
+luv functions and the libuv functions used to handle them are not exposed.
+Instead, if an internal error is encountered, the failing luv function will
+return to the caller an assertable `nil, err, name` tuple:
 
 - `nil` idiomatically indicates failure
 - `err` is a string with the format `{name}: {message}`
@@ -130,9 +232,93 @@ When a function is called successfully, it will return either a value that is
 relevant to the operation of the function, or the integer `0` to indicate
 success, or sometimes nothing at all. These cases are documented below.
 
+Below is a list of known error names and error strings. See libuv's
+[error constants][] page for an original source.
+
+- `E2BIG`: argument list too long.
+- `EACCES`: permission denied.
+- `EADDRINUSE`: address already in use.
+- `EADDRNOTAVAIL`: address not available.
+- `EAFNOSUPPORT`: address family not supported.
+- `EAGAIN`: resource temporarily unavailable.
+- `EAI_ADDRFAMILY`: address family not supported.
+- `EAI_AGAIN`: temporary failure.
+- `EAI_BADFLAGS`: bad ai_flags value.
+- `EAI_BADHINTS`: invalid value for hints.
+- `EAI_CANCELED`: request canceled.
+- `EAI_FAIL`: permanent failure.
+- `EAI_FAMILY`: ai_family not supported.
+- `EAI_MEMORY`: out of memory.
+- `EAI_NODATA`: no address.
+- `EAI_NONAME`: unknown node or service.
+- `EAI_OVERFLOW`: argument buffer overflow.
+- `EAI_PROTOCOL`: resolved protocol is unknown.
+- `EAI_SERVICE`: service not available for socket type.
+- `EAI_SOCKTYPE`: socket type not supported.
+- `EALREADY`: connection already in progress.
+- `EBADF`: bad file descriptor.
+- `EBUSY`: resource busy or locked.
+- `ECANCELED`: operation canceled.
+- `ECHARSET`: invalid Unicode character.
+- `ECONNABORTED`: software caused connection abort.
+- `ECONNREFUSED`: connection refused.
+- `ECONNRESET`: connection reset by peer.
+- `EDESTADDRREQ`: destination address required.
+- `EEXIST`: file already exists.
+- `EFAULT`: bad address in system call argument.
+- `EFBIG`: file too large.
+- `EHOSTUNREACH`: host is unreachable.
+- `EINTR`: interrupted system call.
+- `EINVAL`: invalid argument.
+- `EIO`: i/o error.
+- `EISCONN`: socket is already connected.
+- `EISDIR`: illegal operation on a directory.
+- `ELOOP`: too many symbolic links encountered.
+- `EMFILE`: too many open files.
+- `EMSGSIZE`: message too long.
+- `ENAMETOOLONG`: name too long.
+- `ENETDOWN`: network is down.
+- `ENETUNREACH`: network is unreachable.
+- `ENFILE`: file table overflow.
+- `ENOBUFS`: no buffer space available.
+- `ENODEV`: no such device.
+- `ENOENT`: no such file or directory.
+- `ENOMEM`: not enough memory.
+- `ENONET`: machine is not on the network.
+- `ENOPROTOOPT`: protocol not available.
+- `ENOSPC`: no space left on device.
+- `ENOSYS`: function not implemented.
+- `ENOTCONN`: socket is not connected.
+- `ENOTDIR`: not a directory.
+- `ENOTEMPTY`: directory not empty.
+- `ENOTSOCK`: socket operation on non-socket.
+- `ENOTSUP`: operation not supported on socket.
+- `EOVERFLOW`: value too large for defined data type.
+- `EPERM`: operation not permitted.
+- `EPIPE`: broken pipe.
+- `EPROTO`: protocol error.
+- `EPROTONOSUPPORT`: protocol not supported.
+- `EPROTOTYPE`: protocol wrong type for socket.
+- `ERANGE`: result too large.
+- `EROFS`: read-only file system.
+- `ESHUTDOWN`: cannot send after transport endpoint shutdown.
+- `ESPIPE`: invalid seek.
+- `ESRCH`: no such process.
+- `ETIMEDOUT`: connection timed out.
+- `ETXTBSY`: text file is busy.
+- `EXDEV`: cross-device link not permitted.
+- `UNKNOWN`: unknown error.
+- `EOF`: end of file.
+- `ENXIO`: no such device or address.
+- `EMLINK`: too many links.
+- `ENOTTY`: inappropriate ioctl for device.
+- `EFTYPE`: inappropriate file type or format.
+- `EILSEQ`: illegal byte sequence.
+- `ESOCKTNOSUPPORT`: socket type not supported.
+
 ## Version Checking
 
-[Version checking]: #version-checking
+[Version Checking]: #version-checking
 
 ### `uv.version()`
 
@@ -197,7 +383,7 @@ specified mode:
 
 **Returns:** `boolean` or `fail`
 
-**Note:** Luvit will implicitly call `uv.run()` after loading user code, but if
+**Note**: Luvit will implicitly call `uv.run()` after loading user code, but if
 you use the luv bindings directly, you need to call this after registering
 your initial set of event callbacks to start the event loop.
 
@@ -205,7 +391,7 @@ your initial set of event callbacks to start the event loop.
 
 **Parameters:**
 - `option`: `string`
-- `...`: depends on `option`, see below
+- `...`: `any` depends on `option`
 
 Set additional loop options. You should normally call this before the first call
 to uv_run() unless mentioned otherwise.
@@ -228,7 +414,7 @@ uv.loop_configure("block_signal", "sigprof")
 
 **Returns:** `0` or `fail`
 
-**Note:** Be prepared to handle the `ENOSYS` error; it means the loop option is
+**Note**: Be prepared to handle the `ENOSYS` error; it means the loop option is
 not supported by the platform.
 
 ### `uv.loop_mode()`
@@ -316,7 +502,7 @@ end)
 
 ## `uv_req_t` — Base request
 
-[`uv_req_t`]: #uv_req_t--request-handle
+[`uv_req_t`]: #uv_req_t--base-request
 
 `uv_req_t` is the base type for all libuv request types.
 
@@ -343,7 +529,28 @@ executing. Only cancellation of `uv_fs_t`, `uv_getaddrinfo_t`,
 Returns the name of the struct for a given request (e.g. `"fs"` for `uv_fs_t`)
 and the libuv enum integer for the request's type (`uv_req_type`).
 
-**Returns:** `string, integer`
+**Returns:** `string`, `integer`
+
+### `uv.write_nwritten(req)`
+
+> method form `req:nwritten()`
+
+**Parameters:**
+- `req`: `uv_write_t userdata`
+
+Returns the number of bytes written by a `uv_write_t` request. Only
+valid when called from within the write callback (`uv_write_cb`).
+
+This is primarily useful when a write has been cancelled with
+`uv.cancel()` and the callback receives an `ECANCELED` error, to
+determine how many bytes were actually written before the
+cancellation took effect.
+
+Raises an error if `req` is not a write request (`uv_write_t`).
+
+**Returns:** `integer`
+
+**Note**: New in libuv version 1.53.0.
 
 ## `uv_handle_t` — Base handle
 
@@ -528,11 +735,11 @@ control of the file descriptor so any change to it may lead to malfunction.
 Returns the name of the struct for a given handle (e.g. `"pipe"` for `uv_pipe_t`)
 and the libuv enum integer for the handle's type (`uv_handle_type`).
 
-**Returns:** `string, integer`
+**Returns:** `string`, `integer`
 
 ## Reference counting
 
-[reference counting]: #reference-counting
+[Reference counting]: #reference-counting
 
 The libuv event loop (if run in the default mode) will run until there are no
 active and referenced handles left. The user can force the loop to exit early by
@@ -693,7 +900,7 @@ end)
 Creates and initializes a new `uv_prepare_t`. Returns the Lua userdata wrapping
 it.
 
-**Returns:** `uv_prepare_t userdata` or `fail`
+**Returns:** `uv_prepare_t userdata`
 
 ### `uv.prepare_start(prepare, callback)`
 
@@ -739,7 +946,7 @@ end)
 Creates and initializes a new `uv_check_t`. Returns the Lua userdata wrapping
 it.
 
-**Returns:** `uv_check_t userdata` or `fail`
+**Returns:** `uv_check_t userdata`
 
 ### `uv.check_start(check, callback)`
 
@@ -792,7 +999,7 @@ end)
 Creates and initializes a new `uv_idle_t`. Returns the Lua userdata wrapping
 it.
 
-**Returns:** `uv_idle_t userdata` or `fail`
+**Returns:** `uv_idle_t userdata`
 
 ### `uv.idle_start(idle, callback)`
 
@@ -806,7 +1013,7 @@ Start the handle with the given callback.
 
 **Returns:** `0` or `fail`
 
-### `uv.idle_stop(check)`
+### `uv.idle_stop(idle)`
 
 > method form `idle:stop()`
 
@@ -836,14 +1043,14 @@ end)
 async:send()
 ```
 
-### `uv.new_async([callback])`
+### `uv.new_async(callback)`
 
 **Parameters:**
-- `callback`: `callable` or `nil`
+- `callback`: `callable`
   - `...`: `threadargs` passed to/from `uv.async_send(async, ...)`
 
 Creates and initializes a new `uv_async_t`. Returns the Lua userdata wrapping
-it. A `nil` callback is allowed.
+it.
 
 **Returns:** `uv_async_t userdata` or `fail`
 
@@ -925,7 +1132,7 @@ The socket is set to non-blocking mode.
 
 **Returns:** `uv_poll_t userdata` or `fail`
 
-### `uv.poll_start(poll, events, callback)`
+### `uv.poll_start(poll, [events], callback)`
 
 > method form `poll:start(events, callback)`
 
@@ -949,7 +1156,7 @@ is not guaranteed.
 
 **Returns:** `0` or `fail`
 
-**Note** Calling `uv.poll_start()` on a handle that is already active is fine.
+**Note**: Calling `uv.poll_start()` on a handle that is already active is fine.
 Doing so will update the events mask that is being watched for.
 
 ### `uv.poll_stop(poll)`
@@ -1008,8 +1215,8 @@ Reception of some signals is emulated on Windows:
 -- Create a new signal handler
 local signal = uv.new_signal()
 -- Define a handler function
-uv.signal_start(signal, "sigint", function(signal)
-  print("got " .. signal .. ", shutting down")
+uv.signal_start(signal, "sigint", function(signame)
+  print("got " .. signame .. ", shutting down")
   os.exit(1)
 end)
 ```
@@ -1021,31 +1228,37 @@ it.
 
 **Returns:** `uv_signal_t userdata` or `fail`
 
-### `uv.signal_start(signal, signum, callback)`
+### `uv.signal_start(signal, signame, callback)`
 
-> method form `signal:start(signum, callback)`
+> method form `signal:start(signame, callback)`
 
 **Parameters:**
 - `signal`: `uv_signal_t userdata`
-- `signum`: `integer` or `string`
+- `signame`: `string` or `integer`
 - `callback`: `callable`
-  - `signum`: `string`
+  - `signame`: `string`
 
 Start the handle with the given callback, watching for the given signal.
 
+See [Constants][] for supported `signame` input and output values.
+String `signame` values are case-insensitive.
+
 **Returns:** `0` or `fail`
 
-### `uv.signal_start_oneshot(signal, signum, callback)`
+### `uv.signal_start_oneshot(signal, signame, callback)`
 
-> method form `signal:start_oneshot(signum, callback)`
+> method form `signal:start_oneshot(signame, callback)`
 
 **Parameters:**
 - `signal`: `uv_signal_t userdata`
-- `signum`: `integer` or `string`
+- `signame`: `string` or `integer`
 - `callback`: `callable`
-  - `signum`: `string`
+  - `signame`: `string`
 
 Same functionality as `uv.signal_start()` but the signal handler is reset the moment the signal is received.
+
+See [Constants][] for supported `signame` input and output values.
+String `signame` values are case-insensitive.
 
 **Returns:** `0` or `fail`
 
@@ -1080,16 +1293,61 @@ before the inherited file descriptors can be closed or duplicated.
 
 **Returns:** Nothing.
 
-**Note:** This function works on a best-effort basis: there is no guarantee that
+**Note**: This function works on a best-effort basis: there is no guarantee that
 libuv can discover all file descriptors that were inherited. In general it does
 a better job on Windows than it does on Unix.
 
-### `uv.spawn(path, options, on_exit)`
+### `uv.spawn(path, options, [on_exit])`
 
 **Parameters:**
 - `path`: `string`
-- `options`: `table` (see below)
-- `on_exit`: `callable`
+- `options`: `table`
+  - `args`: `string[]` or `nil`
+    Command line arguments as a list of strings. The first
+    string should *not* be the path to the program, since that is already
+    provided via `path`. On Windows, this uses CreateProcess which concatenates
+    the arguments into a string. This can cause some strange errors
+    (see `options.verbatim` below for Windows).
+  - `stdio`: `table` or `nil`
+    Set the file descriptors that will be made available to
+    the child process. The convention is that the first entries are stdin, stdout,
+    and stderr.
+
+    The entries can take many shapes.
+    - If `integer`, then the child process inherits that same zero-indexed
+      fd from the parent process.
+    - If `uv_stream_t` handles are passed in, those are used as a read-write pipe
+      or inherited stream depending if the stream has a valid fd.
+    - If `nil`, means to ignore that fd in the child process.
+
+    **Note**: On Windows, file descriptors after the third are
+    available to the child process only if the child processes uses the MSVCRT
+    runtime.
+    - `[1, 2, 3, ..., n]`: `integer` or `userdata` for sub-type of `uv_stream_t` or `nil`
+  - `env`: `string[]` or `nil`
+    Set environment variables for the new process.
+    Each entry should be a string in the form of `NAME=VALUE`.
+  - `cwd`: `string` or `nil` Set the current working directory for the sub-process.
+  - `uid`: `integer` or `nil` Set the child process' user id.
+  - `gid`: `integer` or `nil` Set the child process' group id.
+  - `verbatim`: `boolean` or `nil`
+    If true, do not wrap any arguments in quotes, or
+    perform any other escaping, when converting the argument list into a command
+    line string. This option is only meaningful on Windows systems. On Unix it is
+    silently ignored.
+  - `detached`: `boolean` or `nil`
+    If true, spawn the child process in a detached state -
+    this will make it a process group leader, and will effectively enable the
+    child to keep running after the parent exits. Note that the child process
+    will still keep the parent's event loop alive unless the parent process calls
+    `uv.unref()` on the child's process handle.
+  - `hide`: `boolean` or `nil`
+    If true, hide the subprocess console window that would
+    normally be created. This option is only meaningful on Windows systems. On
+    Unix it is silently ignored.
+  - `hide_console`: `boolean` or `nil` Hide the subprocess console window on Windows.
+  - `hide_gui`: `boolean` or `nil` Hide the subprocess GUI window on Windows.
+- `on_exit`: `callable` or `nil`
   - `code`: `integer`
   - `signal`: `integer`
 
@@ -1147,67 +1405,35 @@ uv.shutdown(stdin, function()
 end)
 ```
 
-The `options` table accepts the following fields:
-
-  - `options.args` - Command line arguments as a list of string. The first
-  string should be the path to the program. On Windows, this uses CreateProcess
-  which concatenates the arguments into a string. This can cause some strange
-  errors. (See `options.verbatim` below for Windows.)
-  - `options.stdio` - Set the file descriptors that will be made available to
-  the child process. The convention is that the first entries are stdin, stdout,
-  and stderr. (**Note**: On Windows, file descriptors after the third are
-  available to the child process only if the child processes uses the MSVCRT
-  runtime.)
-  - `options.env` - Set environment variables for the new process.
-  - `options.cwd` - Set the current working directory for the sub-process.
-  - `options.uid` - Set the child process' user id.
-  - `options.gid` - Set the child process' group id.
-  - `options.verbatim` - If true, do not wrap any arguments in quotes, or
-  perform any other escaping, when converting the argument list into a command
-  line string. This option is only meaningful on Windows systems. On Unix it is
-  silently ignored.
-  - `options.detached` - If true, spawn the child process in a detached state -
-  this will make it a process group leader, and will effectively enable the
-  child to keep running after the parent exits. Note that the child process
-  will still keep the parent's event loop alive unless the parent process calls
-  `uv.unref()` on the child's process handle.
-  - `options.hide` - If true, hide the subprocess console window that would
-  normally be created. This option is only meaningful on Windows systems. On
-  Unix it is silently ignored.
-
-The `options.stdio` entries can take many shapes.
-
-  - If they are numbers, then the child process inherits that same zero-indexed
-  fd from the parent process.
-  - If `uv_stream_t` handles are passed in, those are used as a read-write pipe
-  or inherited stream depending if the stream has a valid fd.
-  - Including `nil` placeholders means to ignore that fd in the child process.
-
 When the child process exits, `on_exit` is called with an exit code and signal.
 
-**Returns:** `uv_process_t userdata`, `integer`
+**Returns:** `uv_process_t userdata` or `nil`, `integer` or `string`, `uv.error_name` or `nil`
 
-### `uv.process_kill(process, signum)`
+### `uv.process_kill(process, [signame])`
 
-> method form `process:kill(signum)`
+> method form `process:kill(signame)`
 
 **Parameters:**
 - `process`: `uv_process_t userdata`
-- `signum`: `integer` or `string`
+- `signame`: `string` or `integer` or `nil` (default: `sigterm`)
 
 Sends the specified signal to the given process handle. Check the documentation
 on `uv_signal_t` for signal support, specially on Windows.
 
+See [Constants][] for supported `signame` input values.
+
 **Returns:** `0` or `fail`
 
-### `uv.kill(pid, signum)`
+### `uv.kill(pid, [signame])`
 
 **Parameters:**
 - `pid`: `integer`
-- `signum`: `integer` or `string`
+- `signame`: `string` or `integer` or `nil` (default: `sigterm`)
 
 Sends the specified signal to the given PID. Check the documentation on
 `uv_signal_t` for signal support, specially on Windows.
+
+See [Constants][] for supported `signame` input values.
 
 **Returns:** `0` or `fail`
 
@@ -1364,7 +1590,7 @@ initialized with `ipc` option `true`.
 
 **Returns:** `uv_write_t userdata` or `fail`
 
-**Note:** `send_handle` must be a TCP socket or pipe, which is a server or a
+**Note**: `send_handle` must be a TCP socket or pipe, which is a server or a
 connection (listening or connected state). Bound sockets or pipes will be
 assumed to be servers.
 
@@ -1378,6 +1604,21 @@ assumed to be servers.
 
 Same as `uv.write()`, but won't queue a write request if it can't be completed
 immediately.
+
+Will return number of bytes written (can be less than the supplied buffer size).
+
+**Returns:** `integer` or `fail`
+
+### `uv.try_write2(stream, data, send_handle)`
+
+> method form `stream:try_write2(data, send_handle)`
+
+**Parameters:**
+- `stream`: `userdata` for sub-type of `uv_stream_t`
+- `data`: `buffer`
+- `send_handle`: `userdata` for sub-type of `uv_stream_t`
+
+Like `uv.write2()`, but with the properties of `uv.try_write()`. Not supported on Windows, where it returns `UV_EAGAIN`.
 
 Will return number of bytes written (can be less than the supplied buffer size).
 
@@ -1428,9 +1669,12 @@ when the blocking mode is changed after write requests have already been
 submitted. Therefore it is recommended to set the blocking mode immediately
 after opening or creating the stream.
 
-### `uv.stream_get_write_queue_size()`
+### `uv.stream_get_write_queue_size(stream)`
 
 > method form `stream:get_write_queue_size()`
+
+**Parameters:**
+- `stream`: `userdata` for sub-type of `uv_stream_t`
 
 Returns the stream's write queue size.
 
@@ -1447,11 +1691,12 @@ TCP handles are used to represent both TCP streams and servers.
 ### `uv.new_tcp([flags])`
 
 **Parameters:**
-- `flags`: `string` or `nil`
+- `flags`: `string` or `integer` or `nil`
 
 Creates and initializes a new `uv_tcp_t`. Returns the Lua userdata wrapping it.
-Flags may be a family string: `"unix"`, `"inet"`, `"inet6"`, `"ipx"`,
-`"netlink"`, `"x25"`, `"ax25"`, `"atmpvc"`, `"appletalk"`, or `"packet"`.
+
+If set, `flags` must be a valid address family. See [Constants][] for supported
+address family input values.
 
 **Returns:** `uv_tcp_t userdata` or `fail`
 
@@ -1467,7 +1712,7 @@ Open an existing file descriptor or SOCKET as a TCP handle.
 
 **Returns:** `0` or `fail`
 
-**Note:** The passed file descriptor or SOCKET is not checked for its type, but it's required that it represents a valid stream socket.
+**Note**: The passed file descriptor or SOCKET is not checked for its type, but it's required that it represents a valid stream socket.
 
 ### `uv.tcp_nodelay(tcp, enable)`
 
@@ -1481,19 +1726,23 @@ Enable / disable Nagle's algorithm.
 
 **Returns:** `0` or `fail`
 
-### `uv.tcp_keepalive(tcp, enable, [delay])`
+### `uv.tcp_keepalive(tcp, enable, [delay], [intvl], [cnt])`
 
-> method form `tcp:keepalive(enable, [delay])`
+> method form `tcp:keepalive(enable, [delay], [intvl], [cnt])`
 
 **Parameters:**
 - `tcp`: `uv_tcp_t userdata`
 - `enable`: `boolean`
 - `delay`: `integer` or `nil`
+- `intvl`: `integer` or `nil`
+- `cnt`: `integer` or `nil`
 
-Enable / disable TCP keep-alive. `delay` is the initial delay in seconds,
+Enable / disable TCP keep-alive. `delay` is the initial delay in seconds, `intvl` is the time in seconds between individual keep-alive probes, and `cnt` is the number of probes to send before assuming the connection is dead.
 ignored when enable is `false`.
 
 **Returns:** `0` or `fail`
+
+**Note**: `intvl` and `cnt` are only supported with Libuv >= 1.52.0.
 
 ### `uv.tcp_simultaneous_accepts(tcp, enable)`
 
@@ -1522,16 +1771,24 @@ in multi-process setups.
 - `host`: `string`
 - `port`: `integer`
 - `flags`: `table` or `nil`
-  - `ipv6only`: `boolean`
+  - `ipv6only`: `boolean` or `nil`
+  - `reuseport`: `boolean` or `nil`
 
 Bind the handle to an host and port. `host` should be an IP address and
-not a domain name. Any `flags` are set with a table with field `ipv6only`
-equal to `true` or `false`.
+not a domain name. Any `flags` are set with a table with fields `ipv6only`
+and `reuseport` equal to `true` or `false`.
 
 When the port is already taken, you can expect to see an `EADDRINUSE` error
 from either `uv.tcp_bind()`, `uv.listen()` or `uv.tcp_connect()`. That is, a
 successful call to this function does not guarantee that the call to `uv.listen()`
 or `uv.tcp_connect()` will succeed as well.
+
+The `reuseport` flag allows multiple sockets to listen to the same address and
+port. It is useful for load balancing incoming connections across multiple
+processes, but it is only supported on a handful of platforms. See [uv_tcp_bind
+flags from libuv documentation](https://docs.libuv.org/en/v1.x/tcp.html#c.uv_tcp_bind).
+Unsupported platforms should receive an `ENOTSUP` error when trying to bind with
+this flag.
 
 Use a port of `0` to let the OS assign an ephemeral port.  You can look it up
 later using `uv.tcp_getsockname()`.
@@ -1545,12 +1802,14 @@ later using `uv.tcp_getsockname()`.
 **Parameters:**
 - `tcp`: `uv_tcp_t userdata`
 
-Get the current address to which the handle is bound.
+Get the address of the peer connected to the handle.
+
+See [Constants][] for supported address `family` output values.
 
 **Returns:** `table` or `fail`
-- `ip` : `string`
-- `family` : `string`
-- `port` : `integer`
+- `ip`: `string`
+- `family`: `string`
+- `port`: `integer`
 
 ### `uv.tcp_getsockname(tcp)`
 
@@ -1559,23 +1818,25 @@ Get the current address to which the handle is bound.
 **Parameters:**
 - `tcp`: `uv_tcp_t userdata`
 
-Get the address of the peer connected to the handle.
+Get the current address to which the handle is bound.
+
+See [Constants][] for supported address `family` output values.
 
 **Returns:** `table` or `fail`
-- `ip` : `string`
-- `family` : `string`
-- `port` : `integer`
+- `ip`: `string`
+- `family`: `string`
+- `port`: `integer`
 
-### `uv.tcp_connect(tcp, host, port, callback)`
+### `uv.tcp_connect(tcp, host, port, [callback])`
 
-> method form `tcp:connect(host, port, callback)`
+> method form `tcp:connect(host, port, [callback])`
 
 **Parameters:**
 - `tcp`: `uv_tcp_t userdata`
 - `host`: `string`
 - `port`: `integer`
-- `callback`: `callable`
-   - `err`: `nil` or `string`
+- `callback`: `callable` or `nil`
+  - `err`: `nil` or `string`
 
 Establish an IPv4 or IPv6 TCP connection.
 
@@ -1594,7 +1855,7 @@ end)
 
 **Deprecated:** Please use `uv.stream_get_write_queue_size()` instead.
 
-### `uv.tcp_close_reset([callback])`
+### `uv.tcp_close_reset(tcp, [callback])`
 
 > method form `tcp:close_reset([callback])`
 
@@ -1612,17 +1873,16 @@ and `uv.tcp_close_reset()` calls is not allowed.
 ### `uv.socketpair([socktype], [protocol], [flags1], [flags2])`
 
 **Parameters:**
-- `socktype`: `string`, `integer` or `nil` (default: `stream`)
-- `protocol`: `string`, `integer` or `nil` (default: 0)
+- `socktype`: `string` or `integer` or `nil` (default: `stream`)
+- `protocol`: `string` or `integer` or `nil` (default: `0`)
 - `flags1`: `table` or `nil`
-  - `nonblock`: `boolean` (default: `false`)
+  - `nonblock`: `boolean` or `nil` (default: `false`)
 - `flags2`: `table` or `nil`
-  - `nonblock`: `boolean` (default: `false`)
+  - `nonblock`: `boolean` or `nil` (default: `false`)
 
 Create a pair of connected sockets with the specified properties. The resulting handles can be passed to `uv.tcp_open`, used with `uv.spawn`, or for any other purpose.
 
-When specified as a string, `socktype` must be one of `"stream"`, `"dgram"`, `"raw"`,
-`"rdm"`, or `"seqpacket"`.
+See [Constants][] for supported `socktype` input values.
 
 When `protocol` is set to 0 or nil, it will be automatically chosen based on the socket's domain and type. When `protocol` is specified as a string, it will be looked up using the `getprotobyname(3)` function (examples: `"ip"`, `"icmp"`, `"tcp"`, `"udp"`, etc).
 
@@ -1631,8 +1891,7 @@ Flags:
 
 Equivalent to `socketpair(2)` with a domain of `AF_UNIX`.
 
-**Returns:** `table` or `fail`
-- `[1, 2]` : `integer` (file descriptor)
+**Returns:** `[integer, integer]` or `fail`
 
 ```lua
 -- Simple read/write with tcp
@@ -1807,13 +2066,13 @@ where `r` is `READABLE` and `w` is `WRITABLE`. This function is blocking.
 
 **Returns:** `0` or `fail`
 
-### `uv.pipe(read_flags, write_flags)`
+### `uv.pipe([read_flags], [write_flags])`
 
 **Parameters:**
 - `read_flags`: `table` or `nil`
-  - `nonblock`: `boolean` (default: `false`)
+  - `nonblock`: `boolean` or `nil` (default: `false`)
 - `write_flags`: `table` or `nil`
-  - `nonblock`: `boolean` (default: `false`)
+  - `nonblock`: `boolean` or `nil` (default: `false`)
 
 Create a pair of connected pipe handles. Data may be written to the `write` fd and read from the `read` fd. The resulting handles can be passed to `pipe_open`, used with `spawn`, or for any other purpose.
 
@@ -1823,8 +2082,8 @@ Flags:
 Equivalent to `pipe(2)` with the `O_CLOEXEC` flag set.
 
 **Returns:** `table` or `fail`
-- `read` : `integer` (file descriptor)
-- `write` : `integer` (file descriptor)
+- `read`: `integer` (file descriptor)
+- `write`: `integer` (file descriptor)
 
 ```lua
 -- Simple read/write with pipe_open
@@ -1842,6 +2101,62 @@ read_pipe:read_start(function(err, chunk)
   print(chunk)
 end)
 ```
+
+### `uv.pipe_bind2(pipe, name, [flags])`
+
+> method form `pipe:bind2(name, [flags])`
+
+**Parameters:**
+- `pipe`: `uv_pipe_t userdata`
+- `name`: `string`
+- `flags`: `integer` or `table` or `nil` (default: `0`)
+
+Bind the pipe to a file path (Unix) or a name (Windows).
+
+`Flags`:
+
+- If `type(flags)` is `number`, it must be `0` or `uv.constants.PIPE_NO_TRUNCATE`.
+- If `type(flags)` is `table`, it must be `{}` or `{ no_truncate = true|false }`.
+- If `type(flags)` is `nil`, it use default value `0`.
+- Returns `EINVAL` for unsupported flags without performing the bind operation.
+
+Supports Linux abstract namespace sockets. namelen must include the leading '\0' byte but not the trailing nul byte.
+
+**Returns:** `0` or `fail`
+
+**Note**:
+1. Paths on Unix get truncated to sizeof(sockaddr_un.sun_path) bytes,
+typically between 92 and 108 bytes.
+2. New in version 1.46.0.
+
+### `uv.pipe_connect2(pipe, name, [flags], [callback])`
+
+> method form `pipe:connect2(name, [flags], [callback])`
+
+**Parameters:**
+- `pipe`: `uv_pipe_t userdata`
+- `name`: `string`
+- `flags`: `integer` or `table` or `nil` (default: `0`)
+- `callback`: `callable` or `nil`
+  - `err`: `nil` or `string`
+
+Connect to the Unix domain socket or the named pipe.
+
+`Flags`:
+
+- If `type(flags)` is `number`, it must be `0` or `uv.constants.PIPE_NO_TRUNCATE`.
+- If `type(flags)` is `table`, it must be `{}` or `{ no_truncate = true|false }`.
+- If `type(flags)` is `nil`, it use default value `0`.
+- Returns `EINVAL` for unsupported flags without performing the bind operation.
+
+Supports Linux abstract namespace sockets. namelen must include the leading nul byte but not the trailing nul byte.
+
+**Returns:** `uv_connect_t userdata` or `fail`
+
+**Note**:
+1. Paths on Unix get truncated to sizeof(sockaddr_un.sun_path) bytes,
+typically between 92 and 108 bytes.
+2. New in version 1.46.0.
 
 ## `uv_tty_t` — TTY handle
 
@@ -1889,7 +2204,7 @@ This function is not thread safe on systems that don’t support ioctl TIOCGPTN 
 
 **Returns:** `uv_tty_t userdata` or `fail`
 
-**Note:** If reopening the TTY fails, libuv falls back to blocking writes.
+**Note**: If reopening the TTY fails, libuv falls back to blocking writes.
 
 ### `uv.tty_set_mode(tty, mode)`
 
@@ -1897,16 +2212,11 @@ This function is not thread safe on systems that don’t support ioctl TIOCGPTN 
 
 **Parameters:**
 - `tty`: `uv_tty_t userdata`
-- `mode`: `integer`
+- `mode`: `string` or `integer`
 
 Set the TTY using the specified terminal mode.
 
-Parameter `mode` is a C enum with the following values:
-
-  - 0 - UV_TTY_MODE_NORMAL: Initial/normal terminal mode
-  - 1 - UV_TTY_MODE_RAW: Raw input mode (On Windows, ENABLE_WINDOW_INPUT is
-  also enabled)
-  - 2 - UV_TTY_MODE_IO: Binary-safe I/O mode for IPC (Unix-only)
+See [Constants][] for supported TTY mode input values.
 
 **Returns:** `0` or `fail`
 
@@ -1944,7 +2254,7 @@ automatically. State should be one of: `"supported"` or `"unsupported"`.
 This function is only meaningful on Windows systems. On Unix it is silently
 ignored.
 
-**Returns:** none
+**Returns:** Nothing.
 
 ### `uv.tty_get_vterm_state()`
 
@@ -1966,16 +2276,14 @@ UDP handles encapsulate UDP communication for both clients and servers.
 ### `uv.new_udp([flags])`
 
 **Parameters:**
-- `flags`: `table` or `nil`
-  - `family`: `string` or `nil`
+- `flags`: `table` or `string` or `integer` or `nil`
+  - `family`: `string` or `integer` or `nil`
   - `mmsgs`: `integer` or `nil` (default: `1`)
 
 Creates and initializes a new `uv_udp_t`. Returns the Lua userdata wrapping
 it. The actual socket is created lazily.
 
-When specified, `family` must be one of `"unix"`, `"inet"`, `"inet6"`,
-`"ipx"`, `"netlink"`, `"x25"`, `"ax25"`, `"atmpvc"`, `"appletalk"`, or
-`"packet"`.
+See [Constants][] for supported address `family` input values.
 
 When specified, `mmsgs` determines the number of messages able to be received
 at one time via `recvmmsg(2)` (the allocated buffer will be sized to be able
@@ -1989,29 +2297,38 @@ calling `uv_udp_init_ex`.
 
 **Returns:** `uv_udp_t userdata` or `fail`
 
-### `uv.udp_get_send_queue_size()`
+### `uv.udp_get_send_queue_size(udp)`
 
 > method form `udp:get_send_queue_size()`
+
+**Parameters:**
+- `udp`: `uv_udp_t userdata`
 
 Returns the handle's send queue size.
 
 **Returns:** `integer`
 
-### `uv.udp_get_send_queue_count()`
+### `uv.udp_get_send_queue_count(udp)`
 
-> method form `udp:get_send_count_size()`
+> method form `udp:get_send_queue_count()`
+
+**Parameters:**
+- `udp`: `uv_udp_t userdata`
 
 Returns the handle's send queue count.
 
 **Returns:** `integer`
 
-### `uv.udp_open(udp, fd)`
+### `uv.udp_open(udp, fd, [flags])`
 
-> method form `udp:open(fd)`
+> method form `udp:open(fd, [flags])`
 
 **Parameters:**
 - `udp`: `uv_udp_t userdata`
 - `fd`: `integer`
+- `flags`: `table` or `integer` or `nil`
+  - `reuseaddr`: `boolean` or `nil`
+  - `reuseport`: `boolean` or `nil`
 
 Opens an existing file descriptor or Windows SOCKET as a UDP handle.
 
@@ -2027,6 +2344,8 @@ it's required that it represents a valid datagram socket.
 
 **Returns:** `0` or `fail`
 
+**Note**: `flags` is only supported with Libuv >= 1.52.0.
+
 ### `uv.udp_bind(udp, host, port, [flags])`
 
 > method form `udp:bind(host, port, [flags])`
@@ -2036,13 +2355,42 @@ it's required that it represents a valid datagram socket.
 - `host`: `string`
 - `port`: `number`
 - `flags`: `table` or `nil`
-  - `ipv6only`: `boolean`
-  - `reuseaddr`: `boolean`
+  - `ipv6only`: `boolean` or `nil`
+  - `reuseaddr`: `boolean` or `nil`
+  - `linux_recverr`: `boolean` or `nil`
+  - `reuseport`: `boolean` or `nil`
 
 Bind the UDP handle to an IP address and port. Any `flags` are set with a table
-with fields `reuseaddr` or `ipv6only` equal to `true` or `false`.
+with fields `reuseaddr`, `ipv6only`, `linux_recverr`, `reuseport` equal to `true` or `false`.
+
+- `reuseaddr`: Indicates if SO_REUSEADDR will be set when binding the handle.
+  This sets the SO_REUSEPORT socket flag on the BSDs (except for
+  DragonFlyBSD), OS X, and other platforms where SO_REUSEPORTs don't
+  have the capability of load balancing, as the opposite of what
+  `reuseport` would do. On other Unix platforms, it sets the
+  SO_REUSEADDR flag. What that means is that multiple threads or
+  processes can bind to the same address without error (provided
+  they all set the flag) but only the last one to bind will receive
+  any traffic, in effect "stealing" the port from the previous listener.
+- `ipv6only`: Disables dual stack mode.
+- `linux_recverr`: Indicates if IP_RECVERR/IPV6_RECVERR will be set when binding the handle.
+  This sets IP_RECVERR for IPv4 and IPV6_RECVERR for IPv6 UDP sockets on
+  Linux. This stops the Linux kernel from suppressing some ICMP error messages
+  and enables full ICMP error reporting for faster failover.
+  This flag is no-op on platforms other than Linux.
+- `reuseport`: Indicates if SO_REUSEPORT will be set when binding the handle.
+  This sets the SO_REUSEPORT socket option on supported platforms.
+  Unlike `reuseaddr`, this flag will make multiple threads or
+  processes that are binding to the same address and port "share"
+  the port, which means incoming datagrams are distributed across
+  the receiving sockets among threads or processes.
+  This flag is available only on Linux 3.9+, DragonFlyBSD 3.6+,
+  FreeBSD 12.0+, Solaris 11.4, and AIX 7.2.5+ for now.
 
 **Returns:** `0` or `fail`
+
+**Note**: The flag `linux_recverr` is only supported with Libuv >= 1.42.0.
+The flag `reuseport` is only supported with Libuv >= 1.49.0.
 
 ### `uv.udp_getsockname(udp)`
 
@@ -2054,9 +2402,9 @@ with fields `reuseaddr` or `ipv6only` equal to `true` or `false`.
 Get the local IP and port of the UDP handle.
 
 **Returns:** `table` or `fail`
-- `ip` : `string`
-- `family` : `string`
-- `port` : `integer`
+- `ip`: `string`
+- `family`: `string`
+- `port`: `integer`
 
 ### `uv.udp_getpeername(udp)`
 
@@ -2068,11 +2416,11 @@ Get the local IP and port of the UDP handle.
 Get the remote IP and port of the UDP handle on connected UDP handles.
 
 **Returns:** `table` or `fail`
-- `ip` : `string`
-- `family` : `string`
-- `port` : `integer`
+- `ip`: `string`
+- `family`: `string`
+- `port`: `integer`
 
-### `uv.udp_set_membership(udp, multicast_addr, interface_addr, membership)`
+### `uv.udp_set_membership(udp, multicast_addr, [interface_addr], membership)`
 
 > method form `udp:set_membership(multicast_addr, interface_addr, membership)`
 
@@ -2088,7 +2436,7 @@ the string `"leave"` or `"join"`.
 
 **Returns:** `0` or `fail`
 
-### `uv.udp_set_source_membership(udp, multicast_addr, interface_addr, source_addr, membership)`
+### `uv.udp_set_source_membership(udp, multicast_addr, [interface_addr], source_addr, membership)`
 
 > method form `udp:set_source_membership(multicast_addr, interface_addr, source_addr, membership)`
 
@@ -2170,38 +2518,91 @@ Set the time to live.
 
 **Returns:** `0` or `fail`
 
-### `uv.udp_send(udp, data, host, port, callback)`
+### `uv.udp_send(udp, data, [host], [port], [callback])`
 
-> method form `udp:send(data, host, port, callback)`
+> method form `udp:send(data, host, port, [callback])`
 
 **Parameters:**
 - `udp`: `uv_udp_t userdata`
 - `data`: `buffer`
-- `host`: `string`
-- `port`: `integer`
-- `callback`: `callable`
+- `host`: `string` or `nil`
+- `port`: `integer` or `nil`
+- `callback`: `callable` or `nil`
   - `err`: `nil` or `string`
 
 Send data over the UDP socket. If the socket has not previously been bound
 with `uv.udp_bind()` it will be bound to `0.0.0.0` (the "all interfaces" IPv4
 address) and a random port number.
 
-**Returns:** `uv_udp_send_t userdata` or `fail`
+`host` and `port` must be provided together. For a connected socket, pass
+explicit `nil` for both.
 
-### `uv.udp_try_send(udp, data, host, port)`
+**Returns:** `0` or `fail`
+
+### `uv.udp_try_send(udp, data, [host], [port])`
 
 > method form `udp:try_send(data, host, port)`
 
 **Parameters:**
 - `udp`: `uv_udp_t userdata`
 - `data`: `buffer`
-- `host`: `string`
-- `port`: `integer`
+- `host`: `string` or `nil`
+- `port`: `integer` or `nil`
 
 Same as `uv.udp_send()`, but won't queue a send request if it can't be
 completed immediately.
 
+`host` and `port` must be provided together. For a connected socket, pass
+explicit `nil` for both.
+
 **Returns:** `integer` or `fail`
+
+### `uv.udp_try_send2(udp, messages, [flags])`
+
+> method form `udp:try_send2(messages, flags)`
+
+**Parameters:**
+- `udp`: `uv_udp_t userdata`
+- `messages`: `table`
+  - `[1, 2, 3, ..., n]`: `table`
+    - `data`: `buffer`
+    - `addr`: `table` or `nil`
+      - `ip`: `string`
+      - `port`: `integer`
+- `flags`: `0` or `table` or `nil`
+
+Like `uv.udp_try_send()`, but can send multiple datagrams.
+Lightweight abstraction around `sendmmsg(2)`, with a `sendmsg(2)` fallback loop
+for platforms that do not support the former. The `udp` handle must be fully
+initialized, either from a `uv.udp_bind` call, another call that will bind
+automatically (`udp_send`, `udp_try_send`, etc), or from `uv.udp_connect`.
+
+`messages` should be an array-like table, where `addr` must be specified
+if the `udp` has not been connected via `udp_connect`. Otherwise, `addr`
+must be `nil`.
+
+`flags` is reserved for future extension and must currently be `nil` or `0` or
+`{}`.
+
+Returns the number of messages sent successfully. An error will only be returned
+if the first datagram failed to be sent.
+
+**Returns:** `integer` or `fail`
+
+```lua
+-- If client:connect(...) was not called
+local addr = { ip = "127.0.0.1", port = 1234 }
+client:try_send2({
+  { data = "Message 1", addr = addr },
+  { data = "Message 2", addr = addr },
+})
+
+-- If client:connect(...) was called
+client:try_send2({
+  { data = "Message 1" },
+  { data = "Message 2" },
+})
+```
 
 ### `uv.udp_recv_start(udp, callback)`
 
@@ -2224,6 +2625,8 @@ Prepare for receiving data. If the socket has not previously been bound with
 `uv.udp_bind()` it is bound to `0.0.0.0` (the "all interfaces" IPv4 address)
 and a random port number.
 
+See [Constants][] for supported address `family` output values.
+
 **Returns:** `0` or `fail`
 
 ### `uv.udp_recv_stop(udp)`
@@ -2237,20 +2640,24 @@ Stop listening for incoming datagrams.
 
 **Returns:** `0` or `fail`
 
-### `uv.udp_connect(udp, host, port)`
+### `uv.udp_connect(udp, [host], [port])`
 
 > method form `udp:connect(host, port)`
 
 **Parameters:**
 - `udp`: `uv_udp_t userdata`
-- `host`: `string`
-- `port`: `integer`
+- `host`: `string` or `nil`
+- `port`: `integer` or `nil`
 
 Associate the UDP handle to a remote address and port, so every message sent by
-this handle is automatically sent to that destination. Calling this function
-with a NULL addr disconnects the handle. Trying to call `uv.udp_connect()` on an
-already connected handle will result in an `EISCONN` error. Trying to disconnect
-a handle that is not connected will return an `ENOTCONN` error.
+this handle is automatically sent to that destination.
+
+`host` and `port` must be provided together. Pass explicit `nil` for both to
+disconnect the handle.
+
+Trying to call `uv.udp_connect()` on an already connected handle will result in
+an `EISCONN` error. Trying to disconnect a handle that is not connected will
+return an `ENOTCONN` error.
 
 **Returns:** `0` or `fail`
 
@@ -2294,17 +2701,23 @@ for changes.
 
 **Returns:** `0` or `fail`
 
-### `uv.fs_event_stop()`
+### `uv.fs_event_stop(fs_event)`
 
 > method form `fs_event:stop()`
+
+**Parameters:**
+- `fs_event`: `uv_fs_event_t userdata`
 
 Stop the handle, the callback will no longer be called.
 
 **Returns:** `0` or `fail`
 
-### `uv.fs_event_getpath()`
+### `uv.fs_event_getpath(fs_event)`
 
 > method form `fs_event:getpath()`
+
+**Parameters:**
+- `fs_event`: `uv_fs_event_t userdata`
 
 Get the path being monitored by the handle.
 
@@ -2332,7 +2745,7 @@ it.
 > method form `fs_poll:start(path, interval, callback)`
 
 **Parameters:**
-- `fs_event`: `uv_fs_event_t userdata`
+- `fs_poll`: `uv_fs_poll_t userdata`
 - `path`: `string`
 - `interval`: `integer`
 - `callback`: `callable`
@@ -2347,17 +2760,23 @@ intervals will not detect all changes on many file systems.
 
 **Returns:** `0` or `fail`
 
-### `uv.fs_poll_stop()`
+### `uv.fs_poll_stop(fs_poll)`
 
 > method form `fs_poll:stop()`
+
+**Parameters:**
+- `fs_poll`: `uv_fs_poll_t userdata`
 
 Stop the handle, the callback will no longer be called.
 
 **Returns:** `0` or `fail`
 
-### `uv.fs_poll_getpath()`
+### `uv.fs_poll_getpath(fs_poll)`
 
 > method form `fs_poll:getpath()`
+
+**Parameters:**
+- `fs_poll`: `uv_fs_poll_t userdata`
 
 Get the path being monitored by the handle.
 
@@ -2414,7 +2833,7 @@ end)
 
 **Parameters:**
 - `fd`: `integer`
-- `callback`: `callable` (async version) or `nil` (sync version)
+- `callback`: `callable` or `nil` (async if provided, sync if `nil`)
   - `err`: `nil` or `string`
   - `success`: `boolean` or `nil`
 
@@ -2422,15 +2841,15 @@ Equivalent to `close(2)`.
 
 **Returns (sync version):** `boolean` or `fail`
 
-**Returns (async version):** `uv_fs_t userdata`
+**Returns (async version):** `uv_fs_t userdata` or `fail`
 
 ### `uv.fs_open(path, flags, mode, [callback])`
 
 **Parameters:**
 - `path`: `string`
 - `flags`: `string` or `integer`
-- `mode`: `integer`
-- `callback`: `callable` (async version) or `nil` (sync version)
+- `mode`: `integer` (octal `chmod(1)` mode, e.g. `tonumber('644', 8)`)
+- `callback`: `callable` or `nil` (async if provided, sync if `nil`)
   - `err`: `nil` or `string`
   - `fd`: `integer` or `nil`
 
@@ -2440,9 +2859,9 @@ Equivalent to `open(2)`. Access `flags` may be an integer or one of: `"r"`,
 
 **Returns (sync version):** `integer` or `fail`
 
-**Returns (async version):** `uv_fs_t userdata`
+**Returns (async version):** `uv_fs_t userdata` or `fail`
 
-**Note:** On Windows, libuv uses `CreateFileW` and thus the file is always
+**Note**: On Windows, libuv uses `CreateFileW` and thus the file is always
 opened in binary mode. Because of this, the `O_BINARY` and `O_TEXT` flags are
 not supported.
 
@@ -2452,7 +2871,7 @@ not supported.
 - `fd`: `integer`
 - `size`: `integer`
 - `offset`: `integer` or `nil`
-- `callback`: `callable` (async version) or `nil` (sync version)
+- `callback`: `callable` or `nil` (async if provided, sync if `nil`)
   - `err`: `nil` or `string`
   - `data`: `string` or `nil`
 
@@ -2464,13 +2883,13 @@ If `offset` is nil or omitted, it will default to `-1`, which indicates 'use and
 
 **Returns (sync version):** `string` or `fail`
 
-**Returns (async version):** `uv_fs_t userdata`
+**Returns (async version):** `uv_fs_t userdata` or `fail`
 
 ### `uv.fs_unlink(path, [callback])`
 
 **Parameters:**
 - `path`: `string`
-- `callback`: `callable` (async version) or `nil` (sync version)
+- `callback`: `callable` or `nil` (async if provided, sync if `nil`)
   - `err`: `nil` or `string`
   - `success`: `boolean` or `nil`
 
@@ -2478,7 +2897,7 @@ Equivalent to `unlink(2)`.
 
 **Returns (sync version):** `boolean` or `fail`
 
-**Returns (async version):** `uv_fs_t userdata`
+**Returns (async version):** `uv_fs_t userdata` or `fail`
 
 ### `uv.fs_write(fd, data, [offset], [callback])`
 
@@ -2486,7 +2905,7 @@ Equivalent to `unlink(2)`.
 - `fd`: `integer`
 - `data`: `buffer`
 - `offset`: `integer` or `nil`
-- `callback`: `callable` (async version) or `nil` (sync version)
+- `callback`: `callable` or `nil` (async if provided, sync if `nil`)
   - `err`: `nil` or `string`
   - `bytes`: `integer` or `nil`
 
@@ -2498,14 +2917,14 @@ If `offset` is nil or omitted, it will default to `-1`, which indicates 'use and
 
 **Returns (sync version):** `integer` or `fail`
 
-**Returns (async version):** `uv_fs_t userdata`
+**Returns (async version):** `uv_fs_t userdata` or `fail`
 
 ### `uv.fs_mkdir(path, mode, [callback])`
 
 **Parameters:**
 - `path`: `string`
-- `mode`: `integer`
-- `callback`: `callable` (async version) or `nil` (sync version)
+- `mode`: `integer` (octal `chmod(1)` mode, e.g. `tonumber('755', 8)`)
+- `callback`: `callable` or `nil` (async if provided, sync if `nil`)
   - `err`: `nil` or `string`
   - `success`: `boolean` or `nil`
 
@@ -2513,13 +2932,13 @@ Equivalent to `mkdir(2)`.
 
 **Returns (sync version):** `boolean` or `fail`
 
-**Returns (async version):** `uv_fs_t userdata`
+**Returns (async version):** `uv_fs_t userdata` or `fail`
 
 ### `uv.fs_mkdtemp(template, [callback])`
 
 **Parameters:**
 - `template`: `string`
-- `callback`: `callable` (async version) or `nil` (sync version)
+- `callback`: `callable` or `nil` (async if provided, sync if `nil`)
   - `err`: `nil` or `string`
   - `path`: `string` or `nil`
 
@@ -2527,13 +2946,13 @@ Equivalent to `mkdtemp(3)`.
 
 **Returns (sync version):** `string` or `fail`
 
-**Returns (async version):** `uv_fs_t userdata`
+**Returns (async version):** `uv_fs_t userdata` or `fail`
 
 ### `uv.fs_mkstemp(template, [callback])`
 
 **Parameters:**
 - `template`: `string`
-- `callback`: `callable` (async version) or `nil` (sync version)
+- `callback`: `callable` or `nil` (async if provided, sync if `nil`)
   - `err`: `nil` or `string`
   - `fd`: `integer` or `nil`
   - `path`: `string` or `nil`
@@ -2542,13 +2961,13 @@ Equivalent to `mkstemp(3)`. Returns a temporary file handle and filename.
 
 **Returns (sync version):** `integer, string` or `fail`
 
-**Returns (async version):** `uv_fs_t userdata`
+**Returns (async version):** `uv_fs_t userdata` or `fail`
 
 ### `uv.fs_rmdir(path, [callback])`
 
 **Parameters:**
 - `path`: `string`
-- `callback`: `callable` (async version) or `nil` (sync version)
+- `callback`: `callable` or `nil` (async if provided, sync if `nil`)
   - `err`: `nil` or `string`
   - `success`: `boolean` or `nil`
 
@@ -2556,13 +2975,13 @@ Equivalent to `rmdir(2)`.
 
 **Returns (sync version):** `boolean` or `fail`
 
-**Returns (async version):** `uv_fs_t userdata`
+**Returns (async version):** `uv_fs_t userdata` or `fail`
 
 ### `uv.fs_scandir(path, [callback])`
 
 **Parameters:**
 - `path`: `string`
-- `callback`: `callable`
+- `callback`: `callable` or `nil`
   - `err`: `nil` or `string`
   - `success`: `uv_fs_t userdata` or `nil`
 
@@ -2593,75 +3012,200 @@ its related functions for an asynchronous version.
 
 **Parameters:**
 - `path`: `string`
-- `callback`: `callable` (async version) or `nil` (sync version)
+- `callback`: `callable` or `nil` (async if provided, sync if `nil`)
   - `err`: `nil` or `string`
-  - `stat`: `table` or `nil` (see below)
+  - `stat`: `table` or `nil`
+    - `dev`: `integer`
+    - `mode`: `integer`
+    - `nlink`: `integer`
+    - `uid`: `integer`
+    - `gid`: `integer`
+    - `rdev`: `integer`
+    - `ino`: `integer`
+    - `size`: `integer`
+    - `blksize`: `integer`
+    - `blocks`: `integer`
+    - `flags`: `integer`
+    - `gen`: `integer`
+    - `atime`: `table`
+      - `sec`: `integer`
+      - `nsec`: `integer`
+    - `mtime`: `table`
+      - `sec`: `integer`
+      - `nsec`: `integer`
+    - `ctime`: `table`
+      - `sec`: `integer`
+      - `nsec`: `integer`
+    - `birthtime`: `table`
+      - `sec`: `integer`
+      - `nsec`: `integer`
+    - `type`: `string` or `nil`
 
 Equivalent to `stat(2)`.
 
 **Returns (sync version):** `table` or `fail`
-- `dev` : `integer`
-- `mode` : `integer`
-- `nlink` : `integer`
-- `uid` : `integer`
-- `gid` : `integer`
-- `rdev` : `integer`
-- `ino` : `integer`
-- `size` : `integer`
-- `blksize` : `integer`
-- `blocks` : `integer`
-- `flags` : `integer`
-- `gen` : `integer`
-- `atime` : `table`
-  - `sec` : `integer`
-  - `nsec` : `integer`
-- `mtime` : `table`
-  - `sec` : `integer`
-  - `nsec` : `integer`
-- `ctime` : `table`
-  - `sec` : `integer`
-  - `nsec` : `integer`
-- `birthtime` : `table`
-  - `sec` : `integer`
-  - `nsec` : `integer`
-- `type` : `string`
+- `dev`: `integer`
+- `mode`: `integer`
+- `nlink`: `integer`
+- `uid`: `integer`
+- `gid`: `integer`
+- `rdev`: `integer`
+- `ino`: `integer`
+- `size`: `integer`
+- `blksize`: `integer`
+- `blocks`: `integer`
+- `flags`: `integer`
+- `gen`: `integer`
+- `atime`: `table`
+  - `sec`: `integer`
+  - `nsec`: `integer`
+- `mtime`: `table`
+  - `sec`: `integer`
+  - `nsec`: `integer`
+- `ctime`: `table`
+  - `sec`: `integer`
+  - `nsec`: `integer`
+- `birthtime`: `table`
+  - `sec`: `integer`
+  - `nsec`: `integer`
+- `type`: `string` or `nil`
 
-**Returns (async version):** `uv_fs_t userdata`
+**Returns (async version):** `uv_fs_t userdata` or `fail`
 
 ### `uv.fs_fstat(fd, [callback])`
 
 **Parameters:**
 - `fd`: `integer`
-- `callback`: `callable` (async version) or `nil` (sync version)
+- `callback`: `callable` or `nil` (async if provided, sync if `nil`)
   - `err`: `nil` or `string`
-  - `stat`: `table` or `nil` (see `uv.fs_stat`)
+  - `stat`: `table` or `nil`
+    - `dev`: `integer`
+    - `mode`: `integer`
+    - `nlink`: `integer`
+    - `uid`: `integer`
+    - `gid`: `integer`
+    - `rdev`: `integer`
+    - `ino`: `integer`
+    - `size`: `integer`
+    - `blksize`: `integer`
+    - `blocks`: `integer`
+    - `flags`: `integer`
+    - `gen`: `integer`
+    - `atime`: `table`
+      - `sec`: `integer`
+      - `nsec`: `integer`
+    - `mtime`: `table`
+      - `sec`: `integer`
+      - `nsec`: `integer`
+    - `ctime`: `table`
+      - `sec`: `integer`
+      - `nsec`: `integer`
+    - `birthtime`: `table`
+      - `sec`: `integer`
+      - `nsec`: `integer`
+    - `type`: `string` or `nil`
 
 Equivalent to `fstat(2)`.
 
-**Returns (sync version):** `table` or `fail` (see `uv.fs_stat`)
+**Returns (sync version):** `table` or `fail`
+- `dev`: `integer`
+- `mode`: `integer`
+- `nlink`: `integer`
+- `uid`: `integer`
+- `gid`: `integer`
+- `rdev`: `integer`
+- `ino`: `integer`
+- `size`: `integer`
+- `blksize`: `integer`
+- `blocks`: `integer`
+- `flags`: `integer`
+- `gen`: `integer`
+- `atime`: `table`
+  - `sec`: `integer`
+  - `nsec`: `integer`
+- `mtime`: `table`
+  - `sec`: `integer`
+  - `nsec`: `integer`
+- `ctime`: `table`
+  - `sec`: `integer`
+  - `nsec`: `integer`
+- `birthtime`: `table`
+  - `sec`: `integer`
+  - `nsec`: `integer`
+- `type`: `string` or `nil`
 
-**Returns (async version):** `uv_fs_t userdata`
+**Returns (async version):** `uv_fs_t userdata` or `fail`
 
 ### `uv.fs_lstat(path, [callback])`
 
 **Parameters:**
-- `fd`: `integer`
-- `callback`: `callable` (async version) or `nil` (sync version)
+- `path`: `string`
+- `callback`: `callable` or `nil` (async if provided, sync if `nil`)
   - `err`: `nil` or `string`
-  - `stat`: `table` or `nil` (see `uv.fs_stat`)
+  - `stat`: `table` or `nil`
+    - `dev`: `integer`
+    - `mode`: `integer`
+    - `nlink`: `integer`
+    - `uid`: `integer`
+    - `gid`: `integer`
+    - `rdev`: `integer`
+    - `ino`: `integer`
+    - `size`: `integer`
+    - `blksize`: `integer`
+    - `blocks`: `integer`
+    - `flags`: `integer`
+    - `gen`: `integer`
+    - `atime`: `table`
+      - `sec`: `integer`
+      - `nsec`: `integer`
+    - `mtime`: `table`
+      - `sec`: `integer`
+      - `nsec`: `integer`
+    - `ctime`: `table`
+      - `sec`: `integer`
+      - `nsec`: `integer`
+    - `birthtime`: `table`
+      - `sec`: `integer`
+      - `nsec`: `integer`
+    - `type`: `string` or `nil`
 
 Equivalent to `lstat(2)`.
 
-**Returns (sync version):** `table` or `fail` (see `uv.fs_stat`)
+**Returns (sync version):** `table` or `fail`
+- `dev`: `integer`
+- `mode`: `integer`
+- `nlink`: `integer`
+- `uid`: `integer`
+- `gid`: `integer`
+- `rdev`: `integer`
+- `ino`: `integer`
+- `size`: `integer`
+- `blksize`: `integer`
+- `blocks`: `integer`
+- `flags`: `integer`
+- `gen`: `integer`
+- `atime`: `table`
+  - `sec`: `integer`
+  - `nsec`: `integer`
+- `mtime`: `table`
+  - `sec`: `integer`
+  - `nsec`: `integer`
+- `ctime`: `table`
+  - `sec`: `integer`
+  - `nsec`: `integer`
+- `birthtime`: `table`
+  - `sec`: `integer`
+  - `nsec`: `integer`
+- `type`: `string` or `nil`
 
-**Returns (async version):** `uv_fs_t userdata`
+**Returns (async version):** `uv_fs_t userdata` or `fail`
 
 ### `uv.fs_rename(path, new_path, [callback])`
 
 **Parameters:**
 - `path`: `string`
 - `new_path`: `string`
-- `callback`: `callable` (async version) or `nil` (sync version)
+- `callback`: `callable` or `nil` (async if provided, sync if `nil`)
   - `err`: `nil` or `string`
   - `success`: `boolean` or `nil`
 
@@ -2669,13 +3213,13 @@ Equivalent to `rename(2)`.
 
 **Returns (sync version):** `boolean` or `fail`
 
-**Returns (async version):** `uv_fs_t userdata`
+**Returns (async version):** `uv_fs_t userdata` or `fail`
 
 ### `uv.fs_fsync(fd, [callback])`
 
 **Parameters:**
 - `fd`: `integer`
-- `callback`: `callable` (async version) or `nil` (sync version)
+- `callback`: `callable` or `nil` (async if provided, sync if `nil`)
   - `err`: `nil` or `string`
   - `success`: `boolean` or `nil`
 
@@ -2683,13 +3227,13 @@ Equivalent to `fsync(2)`.
 
 **Returns (sync version):** `boolean` or `fail`
 
-**Returns (async version):** `uv_fs_t userdata`
+**Returns (async version):** `uv_fs_t userdata` or `fail`
 
 ### `uv.fs_fdatasync(fd, [callback])`
 
 **Parameters:**
 - `fd`: `integer`
-- `callback`: `callable` (async version) or `nil` (sync version)
+- `callback`: `callable` or `nil` (async if provided, sync if `nil`)
   - `err`: `nil` or `string`
   - `success`: `boolean` or `nil`
 
@@ -2697,14 +3241,14 @@ Equivalent to `fdatasync(2)`.
 
 **Returns (sync version):** `boolean` or `fail`
 
-**Returns (async version):** `uv_fs_t userdata`
+**Returns (async version):** `uv_fs_t userdata` or `fail`
 
 ### `uv.fs_ftruncate(fd, offset, [callback])`
 
 **Parameters:**
 - `fd`: `integer`
 - `offset`: `integer`
-- `callback`: `callable` (async version) or `nil` (sync version)
+- `callback`: `callable` or `nil` (async if provided, sync if `nil`)
   - `err`: `nil` or `string`
   - `success`: `boolean` or `nil`
 
@@ -2712,7 +3256,7 @@ Equivalent to `ftruncate(2)`.
 
 **Returns (sync version):** `boolean` or `fail`
 
-**Returns (async version):** `uv_fs_t userdata`
+**Returns (async version):** `uv_fs_t userdata` or `fail`
 
 ### `uv.fs_sendfile(out_fd, in_fd, in_offset, size, [callback])`
 
@@ -2721,7 +3265,7 @@ Equivalent to `ftruncate(2)`.
 - `in_fd`: `integer`
 - `in_offset`: `integer`
 - `size`: `integer`
-- `callback`: `callable` (async version) or `nil` (sync version)
+- `callback`: `callable` or `nil` (async if provided, sync if `nil`)
   - `err`: `nil` or `string`
   - `bytes`: `integer` or `nil`
 
@@ -2729,14 +3273,14 @@ Limited equivalent to `sendfile(2)`. Returns the number of bytes written.
 
 **Returns (sync version):** `integer` or `fail`
 
-**Returns (async version):** `uv_fs_t userdata`
+**Returns (async version):** `uv_fs_t userdata` or `fail`
 
 ### `uv.fs_access(path, mode, [callback])`
 
 **Parameters:**
 - `path`: `string`
-- `mode`: `integer`
-- `callback`: `callable` (async version) or `nil` (sync version)
+- `mode`: `string` or `integer` (a combination of the `'r'`, `'w'` and `'x'` characters denoting the symbolic mode as per `chmod(1)`)
+- `callback`: `callable` or `nil` (async if provided, sync if `nil`)
   - `err`: `nil` or `string`
   - `permission`: `boolean` or `nil`
 
@@ -2752,8 +3296,8 @@ Returns `true` or `false` indicating access permission.
 
 **Parameters:**
 - `path`: `string`
-- `mode`: `integer`
-- `callback`: `callable` (async version) or `nil` (sync version)
+- `mode`: `integer` (octal `chmod(1)` mode, e.g. `tonumber('644', 8)`)
+- `callback`: `callable` or `nil` (async if provided, sync if `nil`)
   - `err`: `nil` or `string`
   - `success`: `boolean` or `nil`
 
@@ -2761,14 +3305,14 @@ Equivalent to `chmod(2)`.
 
 **Returns (sync version):** `boolean` or `fail`
 
-**Returns (async version):** `uv_fs_t userdata`
+**Returns (async version):** `uv_fs_t userdata` or `fail`
 
 ### `uv.fs_fchmod(fd, mode, [callback])`
 
 **Parameters:**
 - `fd`: `integer`
 - `mode`: `integer`
-- `callback`: `callable` (async version) or `nil` (sync version)
+- `callback`: `callable` or `nil` (async if provided, sync if `nil`)
   - `err`: `nil` or `string`
   - `success`: `boolean` or `nil`
 
@@ -2776,62 +3320,86 @@ Equivalent to `fchmod(2)`.
 
 **Returns (sync version):** `boolean` or `fail`
 
-**Returns (async version):** `uv_fs_t userdata`
+**Returns (async version):** `uv_fs_t userdata` or `fail`
 
-### `uv.fs_utime(path, atime, mtime, [callback])`
+### `uv.fs_utime(path, [atime], [mtime], [callback])`
 
 **Parameters:**
 - `path`: `string`
-- `atime`: `number`
-- `mtime`: `number`
-- `callback`: `callable` (async version) or `nil` (sync version)
+- `atime`: `number` or `string` or `nil`
+- `mtime`: `number` or `string` or `nil`
+- `callback`: `callable` or `nil` (async if provided, sync if `nil`)
   - `err`: `nil` or `string`
   - `success`: `boolean` or `nil`
 
 Equivalent to `utime(2)`.
 
+See [Constants][] for supported FS Modification Time constants.
+
+Passing `"now"` or `uv.constants.FS_UTIME_NOW` as the atime or mtime sets the timestamp to the
+current time.
+
+Passing `nil`, `"omit"`, or `uv.constants.FS_UTIME_OMIT` as the atime or mtime leaves the timestamp
+untouched.
+
 **Returns (sync version):** `boolean` or `fail`
 
-**Returns (async version):** `uv_fs_t userdata`
+**Returns (async version):** `uv_fs_t userdata` or `fail`
 
-### `uv.fs_futime(fd, atime, mtime, [callback])`
+### `uv.fs_futime(fd, [atime], [mtime], [callback])`
 
 **Parameters:**
 - `fd`: `integer`
-- `atime`: `number`
-- `mtime`: `number`
-- `callback`: `callable` (async version) or `nil` (sync version)
+- `atime`: `number` or `string` or `nil`
+- `mtime`: `number` or `string` or `nil`
+- `callback`: `callable` or `nil` (async if provided, sync if `nil`)
   - `err`: `nil` or `string`
   - `success`: `boolean` or `nil`
 
-Equivalent to `futime(2)`.
+Equivalent to `futimes(3)`.
+
+See [Constants][] for supported FS Modification Time constants.
+
+Passing `"now"` or `uv.constants.FS_UTIME_NOW` as the atime or mtime sets the timestamp to the
+current time.
+
+Passing `nil`, `"omit"`, or `uv.constants.FS_UTIME_OMIT` as the atime or mtime leaves the timestamp
+untouched.
 
 **Returns (sync version):** `boolean` or `fail`
 
-**Returns (async version):** `uv_fs_t userdata`
+**Returns (async version):** `uv_fs_t userdata` or `fail`
 
-### `uv.fs_lutime(path, atime, mtime, [callback])`
+### `uv.fs_lutime(path, [atime], [mtime], [callback])`
 
 **Parameters:**
 - `path`: `string`
-- `atime`: `number`
-- `mtime`: `number`
-- `callback`: `callable` (async version) or `nil` (sync version)
+- `atime`: `number` or `string` or `nil`
+- `mtime`: `number` or `string` or `nil`
+- `callback`: `callable` or `nil` (async if provided, sync if `nil`)
   - `err`: `nil` or `string`
   - `success`: `boolean` or `nil`
 
-Equivalent to `lutime(2)`.
+Equivalent to `lutimes(3)`.
+
+See [Constants][] for supported FS Modification Time constants.
+
+Passing `"now"` or `uv.constants.FS_UTIME_NOW` as the atime or mtime sets the timestamp to the
+current time.
+
+Passing `nil`, `"omit"`, or `uv.constants.FS_UTIME_OMIT` as the atime or mtime leaves the timestamp
+untouched.
 
 **Returns (sync version):** `boolean` or `fail`
 
-**Returns (async version):** `uv_fs_t userdata`
+**Returns (async version):** `uv_fs_t userdata` or `fail`
 
 ### `uv.fs_link(path, new_path, [callback])`
 
 **Parameters:**
 - `path`: `string`
 - `new_path`: `string`
-- `callback`: `callable` (async version) or `nil` (sync version)
+- `callback`: `callable` or `nil` (async if provided, sync if `nil`)
   - `err`: `nil` or `string`
   - `success`: `boolean` or `nil`
 
@@ -2839,17 +3407,17 @@ Equivalent to `link(2)`.
 
 **Returns (sync version):** `boolean` or `fail`
 
-**Returns (async version):** `uv_fs_t userdata`
+**Returns (async version):** `uv_fs_t userdata` or `fail`
 
 ### `uv.fs_symlink(path, new_path, [flags], [callback])`
 
 **Parameters:**
 - `path`: `string`
 - `new_path`: `string`
-- `flags`: `table`, `integer`, or `nil`
-  - `dir`: `boolean`
-  - `junction`: `boolean`
-- `callback`: `callable` (async version) or `nil` (sync version)
+- `flags`: `table` or `integer` or `nil`
+  - `dir`: `boolean` or `nil`
+  - `junction`: `boolean` or `nil`
+- `callback`: `callable` or `nil` (async if provided, sync if `nil`)
   - `err`: `nil` or `string`
   - `success`: `boolean` or `nil`
 
@@ -2857,13 +3425,13 @@ Equivalent to `symlink(2)`. If the `flags` parameter is omitted, then the 3rd pa
 
 **Returns (sync version):** `boolean` or `fail`
 
-**Returns (async version):** `uv_fs_t userdata`
+**Returns (async version):** `uv_fs_t userdata` or `fail`
 
 ### `uv.fs_readlink(path, [callback])`
 
 **Parameters:**
 - `path`: `string`
-- `callback`: `callable` (async version) or `nil` (sync version)
+- `callback`: `callable` or `nil` (async if provided, sync if `nil`)
   - `err`: `nil` or `string`
   - `path`: `string` or `nil`
 
@@ -2871,13 +3439,13 @@ Equivalent to `readlink(2)`.
 
 **Returns (sync version):** `string` or `fail`
 
-**Returns (async version):** `uv_fs_t userdata`
+**Returns (async version):** `uv_fs_t userdata` or `fail`
 
 ### `uv.fs_realpath(path, [callback])`
 
 **Parameters:**
 - `path`: `string`
-- `callback`: `callable` (async version) or `nil` (sync version)
+- `callback`: `callable` or `nil` (async if provided, sync if `nil`)
   - `err`: `nil` or `string`
   - `path`: `string` or `nil`
 
@@ -2885,7 +3453,7 @@ Equivalent to `realpath(3)`.
 
 **Returns (sync version):** `string` or `fail`
 
-**Returns (async version):** `uv_fs_t userdata`
+**Returns (async version):** `uv_fs_t userdata` or `fail`
 
 ### `uv.fs_chown(path, uid, gid, [callback])`
 
@@ -2893,7 +3461,7 @@ Equivalent to `realpath(3)`.
 - `path`: `string`
 - `uid`: `integer`
 - `gid`: `integer`
-- `callback`: `callable` (async version) or `nil` (sync version)
+- `callback`: `callable` or `nil` (async if provided, sync if `nil`)
   - `err`: `nil` or `string`
   - `success`: `boolean` or `nil`
 
@@ -2901,7 +3469,7 @@ Equivalent to `chown(2)`.
 
 **Returns (sync version):** `boolean` or `fail`
 
-**Returns (async version):** `uv_fs_t userdata`
+**Returns (async version):** `uv_fs_t userdata` or `fail`
 
 ### `uv.fs_fchown(fd, uid, gid, [callback])`
 
@@ -2909,7 +3477,7 @@ Equivalent to `chown(2)`.
 - `fd`: `integer`
 - `uid`: `integer`
 - `gid`: `integer`
-- `callback`: `callable` (async version) or `nil` (sync version)
+- `callback`: `callable` or `nil` (async if provided, sync if `nil`)
   - `err`: `nil` or `string`
   - `success`: `boolean` or `nil`
 
@@ -2917,15 +3485,15 @@ Equivalent to `fchown(2)`.
 
 **Returns (sync version):** `boolean` or `fail`
 
-**Returns (async version):** `uv_fs_t userdata`
+**Returns (async version):** `uv_fs_t userdata` or `fail`
 
-### `uv.fs_lchown(fd, uid, gid, [callback])`
+### `uv.fs_lchown(path, uid, gid, [callback])`
 
 **Parameters:**
-- `fd`: `integer`
+- `path`: `string`
 - `uid`: `integer`
 - `gid`: `integer`
-- `callback`: `callable` (async version) or `nil` (sync version)
+- `callback`: `callable` or `nil` (async if provided, sync if `nil`)
   - `err`: `nil` or `string`
   - `success`: `boolean` or `nil`
 
@@ -2933,18 +3501,18 @@ Equivalent to `lchown(2)`.
 
 **Returns (sync version):** `boolean` or `fail`
 
-**Returns (async version):** `uv_fs_t userdata`
+**Returns (async version):** `uv_fs_t userdata` or `fail`
 
 ### `uv.fs_copyfile(path, new_path, [flags], [callback])`
 
 **Parameters:**
 - `path`: `string`
 - `new_path`: `string`
-- `flags`: `table`, `integer`, or `nil`
-  - `excl`: `boolean`
-  - `ficlone`: `boolean`
-  - `ficlone_force`: `boolean`
-- `callback`: `callable` (async version) or `nil` (sync version)
+- `flags`: `table` or `integer` or `nil`
+  - `excl`: `boolean` or `nil`
+  - `ficlone`: `boolean` or `nil`
+  - `ficlone_force`: `boolean` or `nil`
+- `callback`: `callable` or `nil` (async if provided, sync if `nil`)
   - `err`: `nil` or `string`
   - `success`: `boolean` or `nil`
 
@@ -2952,50 +3520,57 @@ Copies a file from path to new_path. If the `flags` parameter is omitted, then t
 
 **Returns (sync version):** `boolean` or `fail`
 
-**Returns (async version):** `uv_fs_t userdata`
+**Returns (async version):** `uv_fs_t userdata` or `fail`
 
-### `uv.fs_opendir(path, [callback, [entries]])`
+### `uv.fs_opendir(path, [callback], [entries])`
 
 **Parameters:**
 - `path`: `string`
-- `callback`: `callable` (async version) or `nil` (sync version)
+- `callback`: `callable` or `nil` (async if provided, sync if `nil`)
   - `err`: `nil` or `string`
-  - `dir`: `uv_dir_t userdata` or `nil`
+  - `dir`: `luv_dir_t userdata` or `nil`
 - `entries`: `integer` or `nil`
 
 Opens path as a directory stream. Returns a handle that the user can pass to
 `uv.fs_readdir()`. The `entries` parameter defines the maximum number of entries
 that should be returned by each call to `uv.fs_readdir()`.
 
-**Returns (sync version):** `uv_dir_t userdata` or `fail`
+**Returns (sync version):** `luv_dir_t userdata` or `fail`
 
-**Returns (async version):** `uv_fs_t userdata`
+**Returns (async version):** `uv_fs_t userdata` or `fail`
 
 ### `uv.fs_readdir(dir, [callback])`
 
-**Parameters:**
-- `dir`: `uv_dir_t userdata`
-- `callback`: `callable` (async version) or `nil` (sync version)
-  - `err`: `nil` or `string`
-  - `entries`: `table` or `nil` (see below)
+> method form `dir:readdir([callback])`
 
-Iterates over the directory stream `uv_dir_t` returned by a successful
+**Parameters:**
+- `dir`: `luv_dir_t userdata`
+- `callback`: `callable` or `nil` (async if provided, sync if `nil`)
+  - `err`: `nil` or `string`
+  - `entries`: `table` or `nil`
+    - `[1, 2, 3, ..., n]`: `table`
+      - `name`: `string`
+      - `type`: `string` or `nil`
+
+Iterates over the directory stream `luv_dir_t` returned by a successful
 `uv.fs_opendir()` call. A table of data tables is returned where the number
 of entries `n` is equal to or less than the `entries` parameter used in
 the associated `uv.fs_opendir()` call.
 
 **Returns (sync version):** `table` or `fail`
-- `[1, 2, 3, ..., n]` : `table`
-  - `name` : `string`
-  - `type` : `string`
+- `[1, 2, 3, ..., n]`: `table`
+  - `name`: `string`
+  - `type`: `string` or `nil`
 
-**Returns (async version):** `uv_fs_t userdata`
+**Returns (async version):** `uv_fs_t userdata` or `fail`
 
 ### `uv.fs_closedir(dir, [callback])`
 
+> method form `dir:closedir([callback])`
+
 **Parameters:**
-- `dir`: `uv_dir_t userdata`
-- `callback`: `callable` (async version) or `nil` (sync version)
+- `dir`: `luv_dir_t userdata`
+- `callback`: `callable` or `nil` (async if provided, sync if `nil`)
   - `err`: `nil` or `string`
   - `success`: `boolean` or `nil`
 
@@ -3003,26 +3578,37 @@ Closes a directory stream returned by a successful `uv.fs_opendir()` call.
 
 **Returns (sync version):** `boolean` or `fail`
 
-**Returns (async version):** `uv_fs_t userdata`
+**Returns (async version):** `uv_fs_t userdata` or `fail`
 
 ### `uv.fs_statfs(path, [callback])`
 
 **Parameters:**
 - `path`: `string`
-- `callback`: `callable` (async version) or `nil` (sync version)
+- `callback`: `callable` or `nil` (async if provided, sync if `nil`)
   - `err`: `nil` or `string`
-  - `table` or `nil` (see below)
+  - `stat`: `table` or `nil`
+    - `type`: `integer`
+    - `bsize`: `integer`
+    - `blocks`: `integer`
+    - `bfree`: `integer`
+    - `bavail`: `integer`
+    - `files`: `integer`
+    - `ffree`: `integer`
+    - `frsize`: `integer` or `nil`
 
 Equivalent to `statfs(2)`.
 
-**Returns** `table` or `nil`
-- `type` : `integer`
-- `bsize` : `integer`
-- `blocks` : `integer`
-- `bfree` : `integer`
-- `bavail` : `integer`
-- `files` : `integer`
-- `ffree` : `integer`
+**Returns (sync version):** `table` or `fail`
+- `type`: `integer`
+- `bsize`: `integer`
+- `blocks`: `integer`
+- `bfree`: `integer`
+- `bavail`: `integer`
+- `files`: `integer`
+- `ffree`: `integer`
+- `frsize`: `integer` or `nil`
+
+**Returns (async version):** `uv_fs_t userdata` or `fail`
 
 ## Thread pool work scheduling
 
@@ -3051,13 +3637,14 @@ work:queue(1, 2)
 ### `uv.new_work(work_callback, after_work_callback)`
 
 **Parameters:**
-- `work_callback`: `function`
+- `work_callback`: `callable` or `string`
   - `...`: `threadargs` passed to/from `uv.queue_work(work_ctx, ...)`
-- `after_work_callback`: `function`
+- `after_work_callback`: `callable`
   - `...`: `threadargs` returned from `work_callback`
 
-Creates and initializes a new `luv_work_ctx_t` (not `uv_work_t`). Returns the
-Lua userdata wrapping it.
+Creates and initializes a new `luv_work_ctx_t` (not `uv_work_t`).
+`work_callback` is a Lua function or a string containing Lua code or bytecode dumped from a function.
+Returns the Lua userdata wrapping it.
 
 **Returns:** `luv_work_ctx_t userdata`
 
@@ -3080,10 +3667,10 @@ called in the main loop thread.
 
 [DNS utility functions]: #dns-utility-functions
 
-### `uv.getaddrinfo(host, service, [hints, [callback]])`
+### `uv.getaddrinfo([node], [service], [hints], [callback])`
 
 **Parameters:**
-- `host`: `string` or `nil`
+- `node`: `string` or `nil`
 - `service`: `string` or `nil`
 - `hints`: `table` or `nil`
   - `family`: `string` or `integer` or `nil`
@@ -3096,28 +3683,37 @@ called in the main loop thread.
   - `passive`: `boolean` or `nil`
   - `numericserv`: `boolean` or `nil`
   - `canonname`: `boolean` or `nil`
-- `callback`: `callable` (async version) or `nil` (sync version)
+- `callback`: `callable` or `nil` (async if provided, sync if `nil`)
   - `err`: `nil` or `string`
-  - `addresses`: `table` or `nil` (see below)
+  - `addresses`: `table` or `nil`
+    - `[1, 2, 3, ..., n]`: `table`
+      - `addr`: `string`
+      - `family`: `string`
+      - `port`: `integer` or `nil`
+      - `socktype`: `string`
+      - `protocol`: `string`
+      - `canonname`: `string` or `nil`
 
 Equivalent to `getaddrinfo(3)`. Either `node` or `service` may be `nil` but not
 both.
 
-Valid hint strings for the keys that take a string:
-- `family`: `"unix"`, `"inet"`, `"inet6"`, `"ipx"`,
-`"netlink"`, `"x25"`, `"ax25"`, `"atmpvc"`, `"appletalk"`, or `"packet"`
-- `socktype`: `"stream"`, `"dgram"`, `"raw"`,
-`"rdm"`, or `"seqpacket"`
-- `protocol`: will be looked up using the `getprotobyname(3)` function (examples: `"ip"`, `"icmp"`, `"tcp"`, `"udp"`, etc)
+See [Constants][] for supported address `family` input and output values.
+
+See [Constants][] for supported `socktype` input and output values.
+
+When `protocol` is set to 0 or nil, it will be automatically chosen based on the
+socket's domain and type. When `protocol` is specified as a string, it will be
+looked up using the `getprotobyname(3)` function. Examples: `"ip"`, `"icmp"`,
+`"tcp"`, `"udp"`, etc.
 
 **Returns (sync version):** `table` or `fail`
-- `[1, 2, 3, ..., n]` : `table`
-  - `addr` : `string`
-  - `family` : `string`
-  - `port` : `integer` or `nil`
-  - `socktype` : `string`
-  - `protocol` : `string`
-  - `canonname` : `string` or `nil`
+- `[1, 2, 3, ..., n]`: `table`
+  - `addr`: `string`
+  - `family`: `string`
+  - `port`: `integer` or `nil`
+  - `socktype`: `string`
+  - `protocol`: `string`
+  - `canonname`: `string` or `nil`
 
 **Returns (async version):** `uv_getaddrinfo_t userdata` or `fail`
 
@@ -3128,15 +3724,14 @@ Valid hint strings for the keys that take a string:
   - `ip`: `string` or `nil`
   - `port`: `integer` or `nil`
   - `family`: `string` or `integer` or `nil`
-- `callback`: `callable` (async version) or `nil` (sync version)
-  - `err`: `nil` or `sring`
+- `callback`: `callable` or `nil` (async if provided, sync if `nil`)
+  - `err`: `nil` or `string`
   - `host`: `string` or `nil`
   - `service`: `string` or `nil`
 
 Equivalent to `getnameinfo(3)`.
 
-When specified, `family` must be one of `"unix"`, `"inet"`, `"inet6"`, `"ipx"`,
-`"netlink"`, `"x25"`, `"ax25"`, `"atmpvc"`, `"appletalk"`, or `"packet"`.
+See [Constants][] for supported address `family` input values.
 
 **Returns (sync version):** `string, string` or `fail`
 
@@ -3146,24 +3741,26 @@ When specified, `family` must be one of `"unix"`, `"inet"`, `"inet6"`, `"ipx"`,
 
 [Threading and synchronization utilities]: #threading-and-synchronization-utilities
 
-Libuv provides cross-platform implementations for multiple threading an
+Libuv provides cross-platform implementations for multiple threading and
  synchronization primitives. The API largely follows the pthreads API.
 
 ### `uv.new_thread([options], entry, ...)`
 
 **Parameters:**
-- `options`: `table` or `nil`
+- `options`: `table`
   - `stack_size`: `integer` or `nil`
-- `entry`: `function`
+- `entry`: `function` or `string`
 - `...`: `threadargs` passed to `entry`
 
 Creates and initializes a `luv_thread_t` (not `uv_thread_t`). Returns the Lua
 userdata wrapping it and asynchronously executes `entry`, which can be either
-a Lua function or a Lua function dumped to a string. Additional arguments `...`
+a Lua function or a string containing Lua code or bytecode dumped from a function. Additional arguments `...`
 are passed to the `entry` function and an optional `options` table may be
 provided. Currently accepted `option` fields are `stack_size`.
 
 **Returns:** `luv_thread_t userdata` or `fail`
+
+**Note**: unsafe, please make sure the thread end of life before Lua state close.
 
 ### `uv.thread_equal(thread, other_thread)`
 
@@ -3178,11 +3775,108 @@ equivalent to the `__eq` metamethod.
 
 **Returns:** `boolean`
 
+### `uv.thread_setaffinity(thread, affinity, [get_old_affinity])`
+
+> method form `thread:setaffinity(affinity, [get_old_affinity])`
+
+**Parameters:**
+- `thread`: `luv_thread_t userdata`
+- `affinity`: `table`
+  - `[1, 2, 3, ..., n]`: `boolean`
+- `get_old_affinity`: `boolean` or `nil`
+
+Sets the specified thread's affinity setting.
+
+`affinity` must be a table where each of the keys are a CPU number and the
+values are booleans that represent whether the `thread` should be eligible to
+run on that CPU. If the length of the `affinity` table is not greater than or
+equal to `uv.cpumask_size()`, any CPU numbers missing from the table will have
+their affinity set to `false`. If setting the affinity of more than
+`uv.cpumask_size()` CPUs is desired, `affinity` must be an array-like table
+with no gaps, since `#affinity` will be used as the `cpumask_size` if it is
+greater than `uv.cpumask_size()`.
+
+If `get_old_affinity` is `true`, the previous affinity settings for the `thread`
+will be returned. Otherwise, `true` is returned after a successful call.
+
+**Note:** Thread affinity setting is not atomic on Windows. Unsupported on macOS.
+
+**Returns:** `table` or `boolean` or `fail`
+- `[1, 2, 3, ..., n]`: `boolean`
+
+### `uv.thread_getaffinity(thread, [mask_size])`
+
+> method form `thread:getaffinity([mask_size])`
+
+**Parameters:**
+- `thread`: `luv_thread_t userdata`
+- `mask_size`: `integer` or `nil`
+
+Gets the specified thread's affinity setting.
+
+If `mask_size` is provided, it must be greater than or equal to
+`uv.cpumask_size()`. If the `mask_size` parameter is omitted, then the return
+of `uv.cpumask_size()` will be used. Returns an array-like table where each of
+the keys correspond to a CPU number and the values are booleans that represent
+whether the `thread` is eligible to run on that CPU.
+
+**Note:** Thread affinity getting is not atomic on Windows. Unsupported on macOS.
+
+**Returns:** `table` or `fail`
+- `[1, 2, 3, ..., n]`: `boolean`
+
+### `uv.thread_getcpu()`
+
+Gets the CPU number on which the calling thread is running.
+
+**Note:** The first CPU will be returned as the number 1, not 0. This allows for
+the number to correspond with the table keys used in `uv.thread_getaffinity` and
+`uv.thread_setaffinity`.
+
+**Returns:** `integer` or `fail`
+
+### `uv.thread_setpriority(thread, priority)`
+
+> method form `thread:setpriority(priority)`
+
+**Parameters:**
+- `thread`: `luv_thread_t userdata`
+- `priority`: `integer`
+
+Sets the specified thread's scheduling priority setting. It requires elevated
+privilege to set specific priorities on some platforms.
+
+The priority can be set to the following constants.
+
+- uv.constants.THREAD_PRIORITY_HIGHEST
+- uv.constants.THREAD_PRIORITY_ABOVE_NORMAL
+- uv.constants.THREAD_PRIORITY_NORMAL
+- uv.constants.THREAD_PRIORITY_BELOW_NORMAL
+- uv.constants.THREAD_PRIORITY_LOWEST
+
+**Returns:** `boolean` or `fail`
+
+### `uv.thread_getpriority(thread)`
+
+> method form `thread:getpriority()`
+
+**Parameters:**
+- `thread`: `luv_thread_t userdata`
+
+Gets the  thread's priority setting.
+
+Retrieves the scheduling priority of the specified thread. The returned priority
+value is platform dependent.
+
+For Linux, when schedule policy is SCHED_OTHER (default), priority is 0.
+
+**Returns:** `integer` or `fail`
+
 ### `uv.thread_self()`
 
 Returns the handle for the thread in which this is called.
 
-**Returns:** `luv_thread_t`
+**Returns:** `luv_thread_t userdata`
 
 ### `uv.thread_join(thread)`
 
@@ -3195,6 +3889,41 @@ Waits for the `thread` to finish executing its entry function.
 
 **Returns:** `boolean` or `fail`
 
+### `uv.thread_detach(thread)`
+
+> method form `thread:detach()`
+
+**Parameters:**
+- `thread`: `luv_thread_t userdata`
+
+Detaches a thread. Detached threads automatically release their resources upon
+termination, eliminating the need for the application to call `uv.thread_join`.
+
+**Returns:** `boolean` or `fail`
+
+### `uv.thread_setname(name)`
+
+**Parameters:**
+- `name`: `string`
+
+Sets the name of the current thread. Different platforms define different limits
+on the max number of characters a thread name can be: Linux, IBM i (16), macOS
+(64), Windows (32767), and NetBSD (32), etc. The name will be truncated
+if `name` is larger than the limit of the platform.
+
+**Returns:** `0` or `fail`
+
+### `uv.thread_getname(thread)`
+
+> method form `thread:getname()`
+
+**Parameters:**
+- `thread`: `luv_thread_t userdata`
+
+Gets the name of the thread specified by `thread`.
+
+**Returns:** `string` or `fail`
+
 ### `uv.sleep(msec)`
 
 **Parameters:**
@@ -3203,6 +3932,63 @@ Waits for the `thread` to finish executing its entry function.
 Pauses the thread in which this is called for a number of milliseconds.
 
 **Returns:** Nothing.
+
+### `uv.new_sem([value])`
+
+**Parameters:**
+- `value`: `integer` or `nil`
+
+Creates a new semaphore with the specified initial value. A semaphore is safe to
+share across threads. It represents an unsigned integer value that can incremented
+and decremented atomically but any attempt to make it negative will "wait" until
+the value can be decremented by another thread incrementing it.
+
+The initial value must be a non-negative integer.
+
+**Returns:** `luv_sem_t userdata` or `fail`
+
+**Note**: A semaphore must be shared between threads, any `uv.sem_wait()` on a single thread that blocks will deadlock.
+
+### `uv.sem_post(sem)`
+
+> method form `sem:post()`
+
+**Parameters:**
+- `sem`: `luv_sem_t userdata`
+
+Increments (unlocks) a semaphore, if the semaphore's value consequently becomes
+greater than zero then another thread blocked in a sem_wait call will be woken
+and proceed to decrement the semaphore.
+
+**Returns:** Nothing.
+
+### `uv.sem_wait(sem)`
+
+> method form `sem:wait()`
+
+**Parameters:**
+- `sem`: `luv_sem_t userdata`
+
+Decrements (locks) a semaphore, if the semaphore's value is greater than zero
+then the value is decremented and the call returns immediately. If the semaphore's
+value is zero then the call blocks until the semaphore's value rises above zero or
+the call is interrupted by a signal.
+
+**Returns:** Nothing.
+
+### `uv.sem_trywait(sem)`
+
+> method form `sem:trywait()`
+
+**Parameters:**
+- `sem`: `luv_sem_t userdata`
+
+The same as `uv.sem_wait()` but returns immediately if the semaphore is not available.
+
+If the semaphore's value was decremented then `true` is returned, otherwise the semaphore
+has a value of zero and `false` is returned.
+
+**Returns:** `boolean`
 
 ## Miscellaneous utilities
 
@@ -3265,6 +4051,15 @@ greater than the total system memory.
 
 **Returns:** `number`
 
+### `uv.get_available_memory()`
+
+Gets the amount of free memory that is still available to the process (in
+bytes). This differs from `uv.get_free_memory()` in that it takes into account
+any limits imposed by the OS. If there is no such constraint, or the constraint
+is unknown, the amount returned will be identical to `uv.get_free_memory()`.
+
+**Returns:** `number`
+
 ### `uv.resident_set_memory()`
 
 Returns the resident set size (RSS) for the current process.
@@ -3276,26 +4071,68 @@ Returns the resident set size (RSS) for the current process.
 Returns the resource usage.
 
 **Returns:** `table` or `fail`
-- `utime` : `table` (user CPU time used)
-  - `sec` : `integer`
-  - `usec` : `integer`
-- `stime` : `table` (system CPU time used)
-  - `sec` : `integer`
-  - `usec` : `integer`
-- `maxrss` : `integer` (maximum resident set size)
-- `ixrss` : `integer` (integral shared memory size)
-- `idrss` : `integer` (integral unshared data size)
-- `isrss` : `integer` (integral unshared stack size)
-- `minflt` : `integer` (page reclaims (soft page faults))
-- `majflt` : `integer` (page faults (hard page faults))
-- `nswap` : `integer` (swaps)
-- `inblock` : `integer` (block input operations)
-- `oublock` : `integer` (block output operations)
-- `msgsnd` : `integer` (IPC messages sent)
-- `msgrcv` : `integer` (IPC messages received)
-- `nsignals` : `integer` (signals received)
-- `nvcsw` : `integer` (voluntary context switches)
-- `nivcsw` : `integer` (involuntary context switches)
+- `utime`: `table` (user CPU time used)
+  - `sec`: `integer`
+  - `usec`: `integer`
+- `stime`: `table` (system CPU time used)
+  - `sec`: `integer`
+  - `usec`: `integer`
+- `maxrss`: `integer` (maximum resident set size)
+- `ixrss`: `integer` (integral shared memory size)
+- `idrss`: `integer` (integral unshared data size)
+- `isrss`: `integer` (integral unshared stack size)
+- `minflt`: `integer` (page reclaims (soft page faults))
+- `majflt`: `integer` (page faults (hard page faults))
+- `nswap`: `integer` (swaps)
+- `inblock`: `integer` (block input operations)
+- `oublock`: `integer` (block output operations)
+- `msgsnd`: `integer` (IPC messages sent)
+- `msgrcv`: `integer` (IPC messages received)
+- `nsignals`: `integer` (signals received)
+- `nvcsw`: `integer` (voluntary context switches)
+- `nivcsw`: `integer` (involuntary context switches)
+
+### `uv.getrusage_thread()`
+
+Gets the resource usage measures for the calling thread.
+
+**Note** Not supported on all platforms. May return `ENOTSUP`.
+On macOS and Windows not all fields are set (the unsupported fields are filled
+with zeroes).
+
+**Returns:** `table` or `fail`
+- `utime`: `table` (user CPU time used)
+  - `sec`: `integer`
+  - `usec`: `integer`
+- `stime`: `table` (system CPU time used)
+  - `sec`: `integer`
+  - `usec`: `integer`
+- `maxrss`: `integer` (maximum resident set size)
+- `ixrss`: `integer` (integral shared memory size)
+- `idrss`: `integer` (integral unshared data size)
+- `isrss`: `integer` (integral unshared stack size)
+- `minflt`: `integer` (page reclaims (soft page faults))
+- `majflt`: `integer` (page faults (hard page faults))
+- `nswap`: `integer` (swaps)
+- `inblock`: `integer` (block input operations)
+- `oublock`: `integer` (block output operations)
+- `msgsnd`: `integer` (IPC messages sent)
+- `msgrcv`: `integer` (IPC messages received)
+- `nsignals`: `integer` (signals received)
+- `nvcsw`: `integer` (voluntary context switches)
+- `nivcsw`: `integer` (involuntary context switches)
+
+### `uv.available_parallelism()`
+
+Returns an estimate of the default amount of parallelism a program should use. Always returns a non-zero value.
+
+On Linux, inspects the calling thread’s CPU affinity mask to determine if it has been pinned to specific CPUs.
+
+On Windows, the available parallelism may be underreported on systems with more than 64 logical CPUs.
+
+On other platforms, reports the number of CPUs that the operating system considers to be online.
+
+**Returns:** `integer`
 
 ### `uv.cpu_info()`
 
@@ -3303,15 +4140,22 @@ Returns information about the CPU(s) on the system as a table of tables for each
 CPU found.
 
 **Returns:** `table` or `fail`
-- `[1, 2, 3, ..., n]` : `table`
-  - `model` : `string`
-  - `speed` : `number`
-  - `times` : `table`
-    - `user` : `number`
-    - `nice` : `number`
-    - `sys` : `number`
-    - `idle` : `number`
-    - `irq` : `number`
+- `[1, 2, 3, ..., n]`: `table`
+  - `model`: `string`
+  - `speed`: `integer`
+  - `times`: `table`
+    - `user`: `integer`
+    - `nice`: `integer`
+    - `sys`: `integer`
+    - `idle`: `integer`
+    - `irq`: `integer`
+
+### `uv.cpumask_size()`
+
+Returns the maximum size of the mask used for process/thread affinities, or
+`ENOTSUP` if affinities are not supported on the current platform.
+
+**Returns:** `integer` or `fail`
 
 ### `uv.getpid()`
 
@@ -3323,7 +4167,7 @@ Returns the user ID of the process.
 
 **Returns:** `integer`
 
-**Note:** This is not a libuv function and is not supported on Windows.
+**Note**: This is not a libuv function and is not supported on Windows.
 
 ### `uv.getgid()`
 
@@ -3331,7 +4175,7 @@ Returns the group ID of the process.
 
 **Returns:** `integer`
 
-**Note:** This is not a libuv function and is not supported on Windows.
+**Note**: This is not a libuv function and is not supported on Windows.
 
 ### `uv.setuid(id)`
 
@@ -3342,7 +4186,7 @@ Sets the user ID of the process with the integer `id`.
 
 **Returns:** Nothing.
 
-**Note:** This is not a libuv function and is not supported on Windows.
+**Note**: This is not a libuv function and is not supported on Windows.
 
 ### `uv.setgid(id)`
 
@@ -3353,7 +4197,7 @@ Sets the group ID of the process with the integer `id`.
 
 **Returns:** Nothing.
 
-**Note:** This is not a libuv function and is not supported on Windows.
+**Note**: This is not a libuv function and is not supported on Windows.
 
 ### `uv.hrtime()`
 
@@ -3362,7 +4206,25 @@ relative to an arbitrary time in the past. It is not related to the time of day
 and therefore not subject to clock drift. The primary use is for measuring
 time between intervals.
 
-**Returns:** `number`
+**Returns:** `integer`
+
+### `uv.clock_gettime(clock_id)`
+
+**Parameters:**
+- `clock_id`: `string`
+
+Obtain the current system time from a high-resolution real-time or monotonic
+clock source. `clock_id` can be the string `"monotonic"` or `"realtime"`.
+
+The real-time clock counts from the UNIX epoch (1970-01-01) and is subject
+to time adjustments; it can jump back in time.
+
+The monotonic clock counts from an arbitrary point in the past and never
+jumps back in time.
+
+**Returns:** `table` or `fail`
+- `sec`: `integer`
+- `nsec`: `integer`
 
 ### `uv.uptime()`
 
@@ -3378,9 +4240,9 @@ active and `I` for internal.
 
 **Returns:** Nothing.
 
-**Note:** This is not available on Windows.
+**Note**: This is not available on Windows.
 
-**Warning:** This function is meant for ad hoc debugging, there are no API/ABI
+**Warning**: This function is meant for ad hoc debugging, there are no API/ABI
 stability guarantees.
 
 ### `uv.print_active_handles()`
@@ -3389,9 +4251,9 @@ The same as `uv.print_all_handles()` except only active handles are printed.
 
 **Returns:** Nothing.
 
-**Note:** This is not available on Windows.
+**Note**: This is not available on Windows.
 
-**Warning:** This function is meant for ad hoc debugging, there are no API/ABI
+**Warning**: This function is meant for ad hoc debugging, there are no API/ABI
 stability guarantees.
 
 ### `uv.guess_handle(fd)`
@@ -3419,13 +4281,16 @@ table. Each table key is the name of the interface while each associated value
 is an array of address information where fields are `ip`, `family`, `netmask`,
 `internal`, and `mac`.
 
-**Returns:** `table`
-- `[name(s)]` : `table`
-  - `ip` : `string`
-  - `family` : `string`
-  - `netmask` : `string`
-  - `internal` : `boolean`
-  - `mac` : `string`
+See [Constants][] for supported address `family` output values.
+
+**Returns:** `table` or `fail`
+- `[string]`: `table`
+  - `[1, 2, 3, ..., n]`: `table`
+    - `ip`: `string`
+    - `family`: `string`
+    - `netmask`: `string`
+    - `internal`: `boolean`
+    - `mac`: `string`
 
 ### `uv.if_indextoname(ifindex)`
 
@@ -3457,23 +4322,23 @@ Returns the load average as a triad. Not supported on Windows.
 
 Returns system information.
 
-**Returns:** `table`
-- `sysname` : `string`
-- `release` : `string`
-- `version` : `string`
-- `machine` : `string`
+**Returns:** `table` or `fail`
+- `sysname`: `string`
+- `release`: `string`
+- `version`: `string`
+- `machine`: `string`
 
 ### `uv.os_gethostname()`
 
 Returns the hostname.
 
-**Returns:** `string`
+**Returns:** `string` or `fail`
 
 ### `uv.os_getenv(name, [size])`
 
 **Parameters:**
 - `name`: `string`
-- `size`: `integer` (default = `LUAL_BUFFERSIZE`)
+- `size`: `integer` or `nil` (default: `LUA_BUFFERSIZE`)
 
 Returns the environment variable specified by `name` as string. The internal
 buffer size can be set by defining `size`. If omitted, `LUAL_BUFFERSIZE` is
@@ -3483,7 +4348,7 @@ buffer, `ENOBUFS` is returned. If no matching environment variable exists,
 
 **Returns:** `string` or `fail`
 
-**Warning:** This function is not thread safe.
+**Warning**: This function is not thread-safe.
 
 ### `uv.os_setenv(name, value)`
 
@@ -3495,45 +4360,56 @@ Sets the environmental variable specified by `name` with the string `value`.
 
 **Returns:** `boolean` or `fail`
 
-**Warning:** This function is not thread safe.
+**Warning**: This function is not thread-safe.
 
-### `uv.os_unsetenv()`
+### `uv.os_unsetenv(name)`
+
+**Parameters:**
+- `name`: `string`
+
+Unsets the environmental variable specified by `name`.
 
 **Returns:** `boolean` or `fail`
 
-**Warning:** This function is not thread safe.
+**Warning**: This function is not thread-safe.
 
 ### `uv.os_environ()`
 
 Returns all environmental variables as a dynamic table of names associated with
 their corresponding values.
 
-**Returns:** `table`
+**Returns:** `table` or `fail`
+- `[string]`: `string`
 
-**Warning:** This function is not thread safe.
+**Warning**: This function is not thread-safe.
 
 ### `uv.os_homedir()`
 
+Returns the home directory.
+
 **Returns:** `string` or `fail`
 
-**Warning:** This function is not thread safe.
+**Warning**: This function is not thread-safe.
 
 ### `uv.os_tmpdir()`
 
+Returns a temporary directory.
+
 **Returns:** `string` or `fail`
 
-**Warning:** This function is not thread safe.
+**Warning**: This function is not thread-safe.
 
 ### `uv.os_get_passwd()`
 
-Returns password file information.
+Gets a subset of the password file entry for the current effective uid (not the
+real uid). On Windows, `uid`, `gid`, and `shell` are set to `nil`.
 
-**Returns:** `table`
-- `username` : `string`
-- `uid` : `integer`
-- `gid` : `integer`
-- `shell` : `string`
-- `homedir` : `string`
+**Returns:** `table` or `fail`
+- `username`: `string`
+- `uid`: `integer?` (nil on Windows)
+- `gid`: `integer?` (nil on Windows)
+- `shell`: `string?` (nil on Windows)
+- `homedir`: `string`
 
 ### `uv.os_getpid()`
 
@@ -3554,7 +4430,7 @@ Returns the parent process ID.
 
 Returns the scheduling priority of the process specified by `pid`.
 
-**Returns:** `number` or `fail`
+**Returns:** `integer` or `fail`
 
 ### `uv.os_setpriority(pid, priority)`
 
@@ -3567,12 +4443,12 @@ range is between -20 (high priority) and 19 (low priority).
 
 **Returns:** `boolean` or `fail`
 
-### `uv.random(len, flags, [callback])`
+### `uv.random(len, [flags], [callback])`
 
 **Parameters:**
 - `len`: `integer`
-- `flags`: `nil` (see below)
-- `callback`: `callable` (async version) or `nil` (sync version)
+- `flags`: `0` or `table` or `nil`
+- `callback`: `callable` or `nil` (async if provided, sync if `nil`)
   - `err`: `nil` or `string`
   - `bytes`: `string` or `nil`
 
@@ -3592,6 +4468,15 @@ low on entropy.
 
 **Returns (async version):** `0` or `fail`
 
+### `uv.translate_sys_error(errcode)`
+
+**Parameters:**
+- `errcode`: `integer`
+
+Returns the libuv error message and error name (both in string form, see [`err` and `name` in Error Handling](#error-handling)) equivalent to the given platform dependent error code: POSIX error codes on Unix (the ones stored in errno), and Win32 error codes on Windows (those returned by GetLastError() or WSAGetLastError()).
+
+**Returns:** `string, string` or `nil`
+
 ## Metrics operations
 
 [Metrics operations]: #metrics-operations
@@ -3609,6 +4494,64 @@ time until calling `loop_configure` with `"metrics_idle_time"`.
 
 **Returns:** `number`
 
+### `uv.metrics_info()`
+
+Get the metrics table from current set of event loop metrics. It is recommended
+to retrieve these metrics in a `prepare` callback (see `uv.new_prepare`,
+`uv.prepare_start`) in order to make sure there are no inconsistencies with the
+metrics counters.
+
+**Returns:** `table` or `fail`
+- `loop_count`: `integer`
+- `events`: `integer`
+- `events_waiting`: `integer`
+
+## String manipulation functions
+
+These string utilities are needed internally for dealing with Windows, and are exported to allow clients to work uniformly with this data when the libuv API is not complete.
+
+**Notes**:
+
+1. New in luv version 1.49.0.
+2. See [the WTF-8 spec](https://simonsapin.github.io/wtf-8/) for information about WTF-8.
+3. Luv uses Lua-style strings, which means that all inputs and return values (UTF-8 or UTF-16 strings) do not include a NUL terminator.
+
+### `uv.utf16_length_as_wtf8(utf16)`
+
+**Parameters:**
+- `utf16`: `string`
+
+Get the length (in bytes) of a UTF-16 (or UCS-2) string `utf16` value after converting it to WTF-8.
+
+**Returns:** `integer`
+
+### `uv.utf16_to_wtf8(utf16)`
+
+**Parameters:**
+- `utf16`: `string`
+
+Convert UTF-16 (or UCS-2) string `utf16` to WTF-8 string. The endianness of the UTF-16 (or UCS-2) string is assumed to be the same as the native endianness of the platform.
+
+**Returns:** `string` or `fail`
+
+### `uv.wtf8_length_as_utf16(wtf8)`
+
+**Parameters:**
+- `wtf8`: `string`
+
+Get the length (in UTF-16 code units) of a WTF-8 `wtf8` value after converting it to UTF-16 (or UCS-2). Note: The number of bytes needed for a UTF-16 (or UCS-2) string is `<number of code units> * 2`.
+
+**Returns:** `integer`
+
+### `uv.wtf8_to_utf16(wtf8)`
+
+**Parameters:**
+- `wtf8`: `string`
+
+Convert WTF-8 string in `wtf8` to UTF-16 (or UCS-2) string. The endianness of the UTF-16 (or UCS-2) string will be the same as the native endianness of the platform.
+
+**Returns:** `string`
+
 ---
 
 [luv]: https://github.com/luvit/luv
@@ -3616,3 +4559,5 @@ time until calling `loop_configure` with `"metrics_idle_time"`.
 [libuv]: https://github.com/libuv/libuv
 [libuv documentation page]: http://docs.libuv.org/
 [libuv API documentation]: http://docs.libuv.org/en/v1.x/api.html
+[error constants]: https://docs.libuv.org/en/v1.x/errors.html#error-constants
+

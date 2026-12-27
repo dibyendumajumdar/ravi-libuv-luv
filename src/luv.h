@@ -16,19 +16,25 @@
  */
 #ifndef LUV_H
 #define LUV_H
-#include <lua.h>
-#include <lualib.h>
-#include <lauxlib.h>
 #include "uv.h"
 
-#include <string.h>
-#include <stdlib.h>
+/* Failed TTY initialization only removes the handle from the loop in 1.7.0+. */
+#if UV_VERSION_HEX < 0x010700
+#error "luv requires libuv 1.7.0 or newer"
+#endif
+
+#include <lauxlib.h>
+#include <lua.h>
+#include <lualib.h>
+
 #include <assert.h>
+#include <stdlib.h>
+#include <string.h>
 
 #if defined(_WIN32)
 # include <fcntl.h>
-# include <sys/types.h>
 # include <sys/stat.h>
+# include <sys/types.h>
 # ifndef S_ISREG
 #  define S_ISREG(x)  (((x) & _S_IFMT) == _S_IFREG)
 # endif
@@ -62,6 +68,10 @@
 #define MAX_TITLE_LENGTH (8192)
 #endif
 
+#ifndef MAX_THREAD_NAME_LENGTH
+#define MAX_THREAD_NAME_LENGTH (8192)
+#endif
+
 // luv flags to control luv_CFpcall routine
 #define LUVF_CALLBACK_NOEXIT       0x01       // Don't exit when LUA_ERRMEM
 #define LUVF_CALLBACK_NOTRACEBACK  0x02       // Don't traceback when error
@@ -84,13 +94,21 @@
  */
 typedef int (*luv_CFpcall) (lua_State* L, int nargs, int nresults, int flags);
 
-/* Default implemention of event callback */
+typedef int (*luv_CFcpcall) (lua_State* L, lua_CFunction func, void* ud, int flags);
+
+/* Default implementation of event callback */
 LUALIB_API int luv_cfpcall(lua_State* L, int nargs, int nresult, int flags);
+
+/* Default implementation of thread entry function */
+LUALIB_API int luv_cfcpcall(lua_State* L, lua_CFunction func, void* ud, int flags);
 
 typedef struct {
   uv_loop_t*   loop;        /* main loop */
   lua_State*   L;           /* main thread,ensure coroutines works */
-  luv_CFpcall  pcall;       /* luv event callback function in protected mode */
+  luv_CFpcall  cb_pcall;    /* luv event callback function in protected mode */
+  luv_CFpcall  thrd_pcall;  /* luv thread function in protected mode*/
+  luv_CFcpcall thrd_cpcall; /* luv thread c function in protected mode*/
+
   int          mode;        /* the mode used to run the loop (-1 if not running) */
 
   void* extra;              /* extra data */
@@ -119,13 +137,27 @@ LUALIB_API void luv_set_loop(lua_State* L, uv_loop_t* loop);
 */
 LUALIB_API void luv_set_callback(lua_State* L, luv_CFpcall pcall);
 
+/* Set or clear an external c routine for luv thread When using
+ * a custom/external function, this must be called before luaopen_luv
+ * in the function that create the lua_State of the thread
+   (otherwise luv will use the default callback function: luv_cfpcall)
+*/
+LUALIB_API void luv_set_thread(lua_State* L, luv_CFpcall pcall);
+
+/* Set or clear an external c routine for luv c thread When using
+ * a custom/external function, this must be called before luaopen_luv
+ * in the function that create the lua_State of the thread
+   (otherwise luv will use the default callback function: luv_cfcpcall)
+*/
+LUALIB_API void luv_set_cthread(lua_State* L, luv_CFcpcall cpcall);
+
 /* This is the main hook to load the library.
    This can be called multiple times in a process as long
    as you use a different lua_State and thread for each.
 */
 LUALIB_API int luaopen_luv (lua_State *L);
 
-typedef lua_State* (*luv_acquire_vm)();
+typedef lua_State* (*luv_acquire_vm)(void);
 typedef void (*luv_release_vm)(lua_State* L);
 LUALIB_API void luv_set_thread_cb(luv_acquire_vm acquire, luv_release_vm release);
 

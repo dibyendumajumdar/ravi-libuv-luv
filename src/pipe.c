@@ -27,9 +27,10 @@ static int luv_new_pipe(lua_State* L) {
   int ipc, ret;
   luv_ctx_t* ctx = luv_context(L);
   ipc = luv_optboolean(L, 1, 0);
-  handle = (uv_pipe_t*)luv_newuserdata(L, sizeof(*handle));
+  handle = (uv_pipe_t*)luv_newuserdata(L, uv_handle_size(UV_NAMED_PIPE));
   ret = uv_pipe_init(ctx->loop, handle, ipc);
   if (ret < 0) {
+    free(handle);
     lua_pop(L, 1);
     return luv_error(L, ret);
   }
@@ -56,11 +57,57 @@ static int luv_pipe_connect(lua_State* L) {
   uv_pipe_t* handle = luv_check_pipe(L, 1);
   const char* name = luaL_checkstring(L, 2);
   int ref = luv_check_continuation(L, 3);
-  uv_connect_t* req = (uv_connect_t*)lua_newuserdata(L, sizeof(*req));
+  uv_connect_t* req = (uv_connect_t*)lua_newuserdata(L, uv_req_size(UV_CONNECT));
   req->data = luv_setup_req(L, ctx, ref);
   uv_pipe_connect(req, handle, name, luv_connect_cb);
   return 1;
 }
+
+
+#if LUV_UV_VERSION_GEQ(1,46,0)
+static int luv_pipe_optflags(lua_State *L, int i, unsigned int flags) {
+  // flags param can be nil, an integer, or a table
+  if (lua_type(L, i) == LUA_TNUMBER || lua_isnoneornil(L, i)) {
+    flags = (unsigned int)luaL_optinteger(L, i, flags);
+  }
+  else if (lua_type(L, i) == LUA_TTABLE) {
+    lua_getfield(L, i, "no_truncate");
+    if (lua_toboolean(L, -1)) flags |= UV_PIPE_NO_TRUNCATE;
+    lua_pop(L, 1);
+  }
+  else {
+    return luaL_argerror(L, i, "expected nil, integer, or table");
+  }
+  return flags;
+}
+
+static int luv_pipe_bind2(lua_State* L) {
+  size_t namelen;
+  uv_pipe_t* handle = luv_check_pipe(L, 1);
+  const char* name = luaL_checklstring(L, 2, &namelen);
+  unsigned int flags = luv_pipe_optflags(L, 3, 0);
+  int ret = uv_pipe_bind2(handle, name, namelen, flags);
+  return luv_result(L, ret);
+}
+
+static int luv_pipe_connect2(lua_State* L) {
+  size_t namelen;
+  luv_ctx_t* ctx = luv_context(L);
+  uv_pipe_t* handle = luv_check_pipe(L, 1);
+  const char* name = luaL_checklstring(L, 2, &namelen);
+  unsigned int flags = luv_pipe_optflags(L, 3, 0);
+  int ref = luv_check_continuation(L, 4);
+  uv_connect_t* req = (uv_connect_t*)lua_newuserdata(L, uv_req_size(UV_CONNECT));
+  req->data = luv_setup_req(L, ctx, ref);
+  int ret = uv_pipe_connect2(req, handle, name, namelen, flags, luv_connect_cb);
+  if (ret < 0) {
+    luv_cleanup_req(L, (luv_req_t*)req->data);
+    lua_pop(L, 1);
+    return luv_error(L, ret);
+  }
+  return 1;
+}
+#endif
 
 static int luv_pipe_getsockname(lua_State* L) {
   uv_pipe_t* handle = luv_check_pipe(L, 1);
@@ -133,7 +180,6 @@ static int luv_pipe_chmod(lua_State* L) {
 
 #if LUV_UV_VERSION_GEQ(1,41,0)
 static int luv_pipe(lua_State* L) {
-  luv_ctx_t* ctx = luv_context(L);
   int read_flags = 0, write_flags = 0;
   uv_file fds[2];
   int ret;

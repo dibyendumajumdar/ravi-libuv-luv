@@ -25,7 +25,7 @@ static uv_udp_t* luv_check_udp(lua_State* L, int index) {
 static int luv_new_udp(lua_State* L) {
   luv_ctx_t* ctx = luv_context(L);
   lua_settop(L, 1);
-  uv_udp_t* handle = (uv_udp_t*)luv_newuserdata(L, sizeof(*handle));
+  uv_udp_t* handle;
   int ret;
 #if LUV_UV_VERSION_GEQ(1, 39, 0)
   // TODO: This default can potentially be increased, but it's
@@ -89,11 +89,15 @@ static int luv_new_udp(lua_State* L) {
   if (mmsg_num_msgs > 1)
     flags |= UV_UDP_RECVMMSG;
 #endif
+#endif
+  handle = (uv_udp_t*)luv_newuserdata(L, uv_handle_size(UV_UDP));
+#if LUV_UV_VERSION_GEQ(1, 7, 0)
   ret = uv_udp_init_ex(ctx->loop, handle, flags);
 #else
   ret = uv_udp_init(ctx->loop, handle);
 #endif
   if (ret < 0) {
+    free(handle);
     lua_pop(L, 1);
     return luv_error(L, ret);
   }
@@ -102,7 +106,12 @@ static int luv_new_udp(lua_State* L) {
   if (flags & UV_UDP_RECVMMSG) {
     // store the number of msgs to be received for use in alloc_cb
     int* extra_data = malloc(sizeof(int));
-    assert(extra_data);
+    if (!extra_data) {
+      uv_close((uv_handle_t*)handle, NULL);
+      free(handle->data);
+      free(handle);
+      return luaL_error(L, "Failed to allocate UDP recvmmsg state");
+    }
     *extra_data = mmsg_num_msgs;
     ((luv_handle_t*)handle->data)->extra = extra_data;
     ((luv_handle_t*)handle->data)->extra_gc = free;
@@ -126,13 +135,34 @@ static int luv_udp_get_send_queue_count(lua_State* L) {
 static int luv_udp_open(lua_State* L) {
   uv_udp_t* handle = luv_check_udp(L, 1);
   uv_os_sock_t sock = luaL_checkinteger(L, 2);
+  #if LUV_UV_VERSION_GEQ(1, 52, 0)
+  unsigned int flags = 0;
+
+  if (!lua_isnoneornil(L, 3)) {
+    if (lua_isinteger(L, 3)) {
+      flags = (unsigned int)lua_tointeger(L, 3);
+    } else if (lua_istable(L, 3)) {
+      lua_getfield(L, 3, "reuseaddr");
+      if (lua_toboolean(L, -1)) flags |= UV_UDP_REUSEADDR;
+      lua_pop(L, 1);
+      lua_getfield(L, 3, "reuseport");
+      if (lua_toboolean(L, -1)) flags |= UV_UDP_REUSEPORT;
+      lua_pop(L, 1);
+    } else {
+      return luaL_argerror(L, 3, "expected integer or table");
+    }
+  }
+
+  int ret = uv_udp_open_ex(handle, sock, flags);
+  #else
   int ret = uv_udp_open(handle, sock);
+  #endif
   return luv_result(L, ret);
 }
 
 static int luv_udp_bind(lua_State* L) {
   uv_udp_t* handle = luv_check_udp(L, 1);
-  const char* host = luaL_checkstring(L, 2);
+  const char* host = luv_check_cstring(L, 2);
   int port = luaL_checkinteger(L, 3);
   unsigned int flags = 0;
   struct sockaddr_storage addr;
@@ -149,6 +179,16 @@ static int luv_udp_bind(lua_State* L) {
     lua_getfield(L, 4, "ipv6only");
     if (lua_toboolean(L, -1)) flags |= UV_UDP_IPV6ONLY;
     lua_pop(L, 1);
+#if LUV_UV_VERSION_GEQ(1, 42, 0)
+    lua_getfield(L, 4, "linux_recverr");
+    if (lua_toboolean(L, -1)) flags |= UV_UDP_LINUX_RECVERR;
+    lua_pop(L, 1);
+#endif
+#if LUV_UV_VERSION_GEQ(1, 49, 0)
+    lua_getfield(L, 4, "reuseport");
+    if (lua_toboolean(L, -1)) flags |= UV_UDP_REUSEPORT;
+    lua_pop(L, 1);
+#endif
   }
   ret = uv_udp_bind(handle, (struct sockaddr*)&addr, flags);
   return luv_result(L, ret);
@@ -171,8 +211,8 @@ static const char *const luv_membership_opts[] = {
 
 static int luv_udp_set_membership(lua_State* L) {
   uv_udp_t* handle = luv_check_udp(L, 1);
-  const char* multicast_addr = luaL_checkstring(L, 2);
-  const char* interface_addr = lua_isstring(L, 3) ? lua_tostring(L, 3) : NULL;
+  const char* multicast_addr = luv_check_cstring(L, 2);
+  const char* interface_addr = lua_isstring(L, 3) ? luv_check_cstring(L, 3) : NULL;
   luaL_argcheck(L, lua_isstring(L, 3) || lua_isnil(L, 3), 3, "expected string or nil");
   uv_membership membership = (uv_membership)luaL_checkoption(L, 4, NULL, luv_membership_opts);
   int ret = uv_udp_set_membership(handle, multicast_addr, interface_addr, membership);
@@ -182,10 +222,10 @@ static int luv_udp_set_membership(lua_State* L) {
 #if LUV_UV_VERSION_GEQ(1, 32, 0)
 static int luv_udp_set_source_membership(lua_State* L) {
   uv_udp_t* handle = luv_check_udp(L, 1);
-  const char* multicast_addr = luaL_checkstring(L, 2);
-  const char* interface_addr = lua_isstring(L, 3) ? lua_tostring(L, 3) : NULL;
+  const char* multicast_addr = luv_check_cstring(L, 2);
+  const char* interface_addr = lua_isstring(L, 3) ? luv_check_cstring(L, 3) : NULL;
   luaL_argcheck(L, lua_isstring(L, 3) || lua_isnil(L, 3), 3, "expected string or nil");
-  const char* source_addr = luaL_checkstring(L, 4);
+  const char* source_addr = luv_check_cstring(L, 4);
   uv_membership membership = (uv_membership)luaL_checkoption(L, 5, NULL, luv_membership_opts);
   int ret = uv_udp_set_source_membership(handle, multicast_addr, interface_addr, source_addr, membership);
   return luv_result(L, ret);
@@ -211,7 +251,7 @@ static int luv_udp_set_multicast_ttl(lua_State* L) {
 
 static int luv_udp_set_multicast_interface(lua_State* L) {
   uv_udp_t* handle = luv_check_udp(L, 1);
-  const char* interface_addr = luaL_checkstring(L, 2);
+  const char* interface_addr = luv_check_cstring(L, 2);
   int ret = uv_udp_set_multicast_interface(handle, interface_addr);
   return luv_result(L, ret);
 }
@@ -252,9 +292,9 @@ static struct sockaddr* luv_check_addr(lua_State *L, struct sockaddr_storage* ad
   if (host_type == LUA_TNIL && port_type == LUA_TNIL) {
     return NULL;
   }
-  host = lua_tostring(L, hostidx);
-  port = lua_tointeger(L, portidx);
-  if (host_type == LUA_TSTRING && port_type == LUA_TNUMBER) {
+  else if (host_type == LUA_TSTRING && port_type == LUA_TNUMBER) {
+    host = luv_check_cstring(L, hostidx);
+    port = lua_tointeger(L, portidx);
     if (uv_ip4_addr(host, port, (struct sockaddr_in*)addr) &&
         uv_ip6_addr(host, port, (struct sockaddr_in6*)addr)) {
       luaL_error(L, "Invalid IP address or port [%s:%d]", host, port);
@@ -274,7 +314,7 @@ static struct sockaddr* luv_check_addr(lua_State *L, struct sockaddr_storage* ad
     return NULL;
   }
 #else
-  host = luaL_checkstring(L, hostidx);
+  host = luv_check_cstring(L, hostidx);
   port = luaL_checkinteger(L, portidx);
   if (uv_ip4_addr(host, port, (struct sockaddr_in*)addr) &&
       uv_ip6_addr(host, port, (struct sockaddr_in6*)addr)) {
@@ -294,7 +334,7 @@ static int luv_udp_send(lua_State* L) {
   luv_handle_t* lhandle = handle->data;
   addr_ptr = luv_check_addr(L, &addr, 3, 4);
   ref = luv_check_continuation(L, 5);
-  req = (uv_udp_send_t*)lua_newuserdata(L, sizeof(*req));
+  req = (uv_udp_send_t*)lua_newuserdata(L, uv_req_size(UV_UDP_SEND));
   req->data = luv_setup_req(L, lhandle->ctx, ref);
   size_t count;
   uv_buf_t* bufs = luv_check_bufs(L, 2, &count, (luv_req_t*)req->data);
@@ -323,6 +363,92 @@ static int luv_udp_try_send(lua_State* L) {
   lua_pushinteger(L, err_or_num_bytes);
   return 1;
 }
+
+#if LUV_UV_VERSION_GEQ(1, 50, 0)
+static int luv_udp_try_send2(lua_State* L) {
+  uv_udp_t* handle = luv_check_udp(L, 1);
+  int err_or_num_datagrams_sent;
+  unsigned int num_msgs;
+  // to-be-allocated with the length of num_msgs
+  struct sockaddr_storage* addrs;
+  struct sockaddr** addr_ptrs;
+  unsigned int* counts;
+  uv_buf_t** bufs;
+  unsigned int flags = 0;
+
+  luaL_checktype(L, 2, LUA_TTABLE);
+  num_msgs = lua_rawlen(L, 2);
+  
+  // flags param can be nil, an integer, or a table
+  if (lua_type(L, 3) == LUA_TNUMBER || lua_isnoneornil(L, 3)) {
+    flags = (unsigned int)luaL_optinteger(L, 3, 0);
+  }
+  else if (lua_type(L, 3) == LUA_TTABLE) {
+    // this is for forwards-compatibility: if flags ever get added,
+    // we want to be able to take a table
+  }
+  else {
+    return luaL_argerror(L, 3, "expected nil, integer, or table");
+  }
+
+  addrs = malloc(sizeof(struct sockaddr_storage) * num_msgs);
+  if (!addrs) return luaL_error(L, "Failed to allocate addrs");
+  addr_ptrs = malloc(sizeof(struct sockaddr_storage*) * num_msgs);
+  if (!addr_ptrs) {
+    free(addrs);
+    return luaL_error(L, "Failed to allocate addr_ptrs");
+  }
+  counts = malloc(sizeof(unsigned int) * num_msgs);
+  if (!counts) {
+    free(addrs); free(addr_ptrs);
+    return luaL_error(L, "Failed to allocate counts");
+  }
+  bufs = malloc(sizeof(uv_buf_t*) * num_msgs);
+  if (!bufs) {
+    free(addrs); free(addr_ptrs); free(counts);
+    return luaL_error(L, "Failed to allocate bufs");
+  }
+  memset(bufs, 0, sizeof(uv_buf_t*) * num_msgs);
+  for (unsigned int i=0; i<num_msgs; i++) {
+    lua_rawgeti(L, 2, i+1);
+    int element_index = lua_gettop(L);
+    lua_getfield(L, element_index, "data");
+    size_t count;
+    bufs[i] = luv_check_bufs_noref(L, -1, &count);
+    if (count > UINT_MAX) {
+      unsigned int j;
+      for (j = 0; j <= i; ++j) free(bufs[j]);
+      free(bufs); free(counts); free(addr_ptrs); free(addrs);
+      return luaL_error(L, "data at index %d contains too many bufs", i+1);
+    }
+    counts[i] = count;
+    lua_pop(L, 1);
+    lua_getfield(L, element_index, "addr");
+    int addr_index = lua_gettop(L);
+    if (!lua_isnoneornil(L, addr_index)) {
+      lua_getfield(L, addr_index, "ip");
+      lua_getfield(L, addr_index, "port");
+      addr_ptrs[i] = luv_check_addr(L, &addrs[i], -2, -1);
+      lua_pop(L, 4); // ip, port, addr, and current array element
+    }
+    else {
+      addr_ptrs[i] = NULL;
+      lua_pop(L, 2); // addr and current array element
+    }
+  }
+  err_or_num_datagrams_sent = uv_udp_try_send2(handle, num_msgs, bufs, counts, addr_ptrs, flags);
+  free(addrs);
+  free(addr_ptrs);
+  free(counts);
+  for (unsigned int i=0; i<num_msgs; i++)
+    free(bufs[i]);
+  free(bufs);
+
+  if (err_or_num_datagrams_sent < 0) return luv_error(L, err_or_num_datagrams_sent);
+  lua_pushinteger(L, err_or_num_datagrams_sent);
+  return 1;
+}
+#endif
 
 static void luv_udp_recv_cb(uv_udp_t* handle, ssize_t nread, const uv_buf_t* buf, const struct sockaddr* addr, unsigned flags) {
   luv_handle_t* data = (luv_handle_t*)handle->data;
@@ -405,7 +531,10 @@ static void luv_udp_alloc_cb(uv_handle_t* handle, size_t suggested_size, uv_buf_
     buffer_size = MAX_DGRAM_SIZE * num_msgs;
   }
   buf->base = (char*)malloc(buffer_size);
-  assert(buf->base);
+  if (!buf->base) {
+    buf->len = 0;
+    return;
+  }
   buf->len = buffer_size;
 }
 #endif

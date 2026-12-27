@@ -23,9 +23,15 @@ return require('lib/tap')(function (test)
     local constrained = nil
     if uv.get_constrained_memory then
       constrained = uv.get_constrained_memory()
+      assert(constrained >= 0)
+    end
+    local available = nil
+    if uv.get_available_memory then
+      available = uv.get_available_memory()
+      assert(available >= 0, available)
     end
     local free = uv.get_free_memory()
-    p{rss=rss,total=total,free=free, constrained=constrained}
+    p{rss=rss,total=total,free=free,available=available,constrained=constrained}
     assert(rss < total)
   end)
 
@@ -38,6 +44,16 @@ return require('lib/tap')(function (test)
     local rusage = assert(uv.getrusage())
     p(rusage)
   end)
+
+  test("uv.getrusage_thread", function (print, p, expect, uv)
+    local rusage = assert(uv.getrusage_thread())
+    p(rusage)
+  end, "1.50.0")
+
+  test("uv.available_parallelism", function (print, p, expect, uv)
+    local available_parallelism = assert(uv.available_parallelism())
+    p(available_parallelism)
+  end, "1.44.0")
 
   test("uv.cpu_info", function (print, p, expect, uv)
     local info = assert(uv.cpu_info())
@@ -162,5 +178,88 @@ return require('lib/tap')(function (test)
     _, err = uv.random(-1)
     assert(err:match("^E2BIG"))
   end, "1.33.0")
+
+  test("uv errno", function(print, p, expect, uv)
+    assert(type(uv.errno)=='table')
+    for k, v in pairs(uv.errno) do
+      assert(v < 0, k)
+    end
+  end)
+
+  test("uv constants", function(print, p, expect, uv)
+    assert(type(uv.constants)=='table')
+    for k, v in pairs(uv.constants) do
+      if k=='THREAD_PRIORITY_LOWEST' then
+        assert(v == -2)
+      elseif k=='THREAD_PRIORITY_BELOW_NORMAL' then
+        assert(v == -1)
+      elseif k=='FS_UTIME_NOW' then
+        assert(v == math.huge)
+      elseif k=='FS_UTIME_OMIT' then
+        assert(v ~= v) -- nan
+      else
+        assert(v >= 0, k)
+      end
+    end
+  end)
+
+  test("uv.cpumask_size", function(print, p, expect, uv)
+    -- The result can vary per-platform and is only supported on some platforms,
+    -- so just test that the function exists and behaves coherently.
+    local size, err = uv.cpumask_size()
+    p(size, err)
+    if err then
+      assert(not size)
+    else
+      assert(size >= 0)
+    end
+  end, "1.45.0")
+
+  test("uv.clock_gettime", function(print, p, expect, uv)
+    for _, clock_id in ipairs({"monotonic", "realtime"}) do
+      local timespec, err = uv.clock_gettime("monotonic")
+      p(clock_id, timespec, err)
+      if err then
+        assert(not timespec)
+      else
+        assert(timespec.sec >= 0)
+        assert(timespec.nsec >= 0)
+      end
+    end
+  end, "1.45.0")
+
+  test("uv.wtf8 and utf16 conversion", function(print, p, expect, uv)
+    -- default encoding is utf8/wtf8
+    local utf8 = string.char(0xe4, 0xb8, 0xad, 0xe6, 0x96, 0x87)
+    -- The utf8 content is "中文"
+    local utf16 = uv.wtf8_to_utf16(utf8)
+    assert(#utf16==4, #utf16)
+    -- little-endian or big-endian
+    assert(utf16==string.char(0x2d, 0x4e, 0x87, 0x65) or utf16==string.char(0x4e, 0x2d, 0x65, 0x87))
+    assert(uv.utf16_length_as_wtf8(utf16) == 6, uv.utf16_length_as_wtf8(utf16))
+    utf8 = uv.utf16_to_wtf8(utf16)
+    assert(utf8=='中文', utf8)
+  end, "1.49.0")
+
+  test("uv.wtf8<->utf16 unpaired surrogate", function(print, p, expect, uv)
+    -- WTF-8 encoding of the surrogate codepoint U+D83D (surrogate codepoints
+    -- don't have a valid UTF-8 encoding, but can be encoded as WTF-8)
+    local wtf8 = string.char(0xed, 0xa0, 0xbd)
+    local utf16 = uv.wtf8_to_utf16(wtf8)
+    assert(#utf16==2, #utf16)
+    -- U+D83D as little-endian or big-endian WTF-16
+    assert(utf16==string.char(0x3d, 0xd8) or utf16==string.char(0xd8, 0x3d))
+    assert(uv.utf16_length_as_wtf8(utf16) == #wtf8, uv.utf16_length_as_wtf8(utf16))
+    assert(uv.wtf8_length_as_utf16(wtf8) == 1, uv.wtf8_length_as_utf16(wtf8))
+    local roundtrip_wtf8 = uv.utf16_to_wtf8(utf16)
+    assert(roundtrip_wtf8==wtf8, roundtrip_wtf8)
+  end, "1.49.0")
+
+  test("uv.wtf8<->utf16 empty strings", function(print, p, expect, uv)
+    assert(uv.wtf8_to_utf16("") == "")
+    assert(uv.utf16_to_wtf8("") == "")
+    assert(uv.wtf8_length_as_utf16("") == 0)
+    assert(uv.utf16_length_as_wtf8("") == 0)
+  end, "1.49.0")
 
 end)

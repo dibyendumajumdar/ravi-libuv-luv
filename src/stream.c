@@ -20,15 +20,30 @@ static uv_stream_t* luv_check_stream(lua_State* L, int index) {
   int isStream;
   void *udata;
   uv_stream_t* handle;
-  if (!(udata = lua_touserdata(L, index))) { goto fail; }
-  if (!(handle = *(uv_stream_t**) udata)) { goto fail; }
-  if (!handle->data) { goto fail; }
+  // check if the input is a userdata
+  udata = lua_touserdata(L, index);
+  if (!udata) goto fail;
+  // "uv_stream" in the registry is a table structured like so:
+  // {
+  //   [<uv_pipe metatable>] = true,
+  //   [<uv_tcp metatable>] = true,
+  //   [<uv_tty metatable>] = true,
+  // }
+  // so to check that the value at the index is a "uv_stream",
+  // we get its metatable and check that we get `true` back
+  // when looking the metatable up in the "uv_stream" table.
   lua_getfield(L, LUA_REGISTRYINDEX, "uv_stream");
-  lua_getmetatable(L, index < 0 ? index - 1 : index);
+  isStream = lua_getmetatable(L, index < 0 ? index - 1 : index);
+  if (!isStream) goto fail;
   lua_rawget(L, -2);
   isStream = lua_toboolean(L, -1);
   lua_pop(L, 2);
-  if (isStream) { return handle; }
+  if (!isStream) goto fail;
+  // cast the userdata to uv_stream_t
+  handle = *(uv_stream_t**)udata;
+  if (!handle->data) goto fail;
+  return handle;
+
   fail: luaL_argerror(L, index, "Expected uv_stream userdata");
   return NULL;
 }
@@ -46,7 +61,7 @@ static int luv_shutdown(lua_State* L) {
   luv_ctx_t* ctx = luv_context(L);
   uv_stream_t* handle = luv_check_stream(L, 1);
   int ref = luv_check_continuation(L, 2);
-  uv_shutdown_t* req = (uv_shutdown_t*)lua_newuserdata(L, sizeof(*req));
+  uv_shutdown_t* req = (uv_shutdown_t*)lua_newuserdata(L, uv_req_size(UV_SHUTDOWN));
   int ret;
   req->data = luv_setup_req(L, ctx, ref);
   ret = uv_shutdown(req, handle, luv_shutdown_cb);
@@ -84,7 +99,10 @@ static int luv_accept(lua_State* L) {
 static void luv_alloc_cb(uv_handle_t* handle, size_t suggested_size, uv_buf_t* buf) {
   (void)handle;
   buf->base = (char*)malloc(suggested_size);
-  assert(buf->base);
+  if (!buf->base) {
+    buf->len = 0;
+    return;
+  }
   buf->len = suggested_size;
 }
 
@@ -142,7 +160,7 @@ static int luv_write(lua_State* L) {
   uv_write_t* req;
   int ret, ref;
   ref = luv_check_continuation(L, 3);
-  req = (uv_write_t *)lua_newuserdata(L, sizeof(*req));
+  req = (uv_write_t *)lua_newuserdata(L, uv_req_size(UV_WRITE));
   req->data = (luv_req_t*)luv_setup_req(L, ctx, ref);
   size_t count;
   uv_buf_t* bufs = luv_check_bufs(L, 2, &count, (luv_req_t*)req->data);
@@ -164,7 +182,7 @@ static int luv_write2(lua_State* L) {
   uv_stream_t* send_handle;
   send_handle = luv_check_stream(L, 3);
   ref = luv_check_continuation(L, 4);
-  req = (uv_write_t *)lua_newuserdata(L, sizeof(*req));
+  req = (uv_write_t *)lua_newuserdata(L, uv_req_size(UV_WRITE));
   req->data = luv_setup_req(L, ctx, ref);
   size_t count;
   uv_buf_t* bufs = luv_check_bufs(L, 2, &count, (luv_req_t*)req->data);
@@ -189,6 +207,21 @@ static int luv_try_write(lua_State* L) {
   lua_pushinteger(L, err_or_num_bytes);
   return 1;
 }
+
+#if LUV_UV_VERSION_GEQ(1, 42, 0)
+static int luv_try_write2(lua_State* L) {
+  uv_stream_t* handle = luv_check_stream(L, 1);
+  int err_or_num_bytes;
+  size_t count;
+  uv_stream_t* send_handle = luv_check_stream(L, 3);
+  uv_buf_t* bufs = luv_check_bufs_noref(L, 2, &count);
+  err_or_num_bytes = uv_try_write2(handle, bufs, count, send_handle);
+  free(bufs);
+  if (err_or_num_bytes < 0) return luv_error(L, err_or_num_bytes);
+  lua_pushinteger(L, err_or_num_bytes);
+  return 1;
+}
+#endif
 
 static int luv_is_readable(lua_State* L) {
   uv_stream_t* handle = luv_check_stream(L, 1);

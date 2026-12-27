@@ -3,8 +3,12 @@
 unbound_functions=0
 skipped=()
 
+# waiting on these being documented
+# https://github.com/libuv/libuv/issues/4007
+skipped+=(uv_os_get_passwd2 uv_os_get_group uv_os_free_group)
+
 # false positives
-skipped+=(uv_thread_create uv_thread_create_ex)
+skipped+=(uv_thread_create uv_thread_create_ex uv_tcp_keepalive_ex uv_udp_open_ex)
 
 # intentionally not bound
 skipped+=(uv_replace_allocator uv_library_shutdown)
@@ -29,8 +33,13 @@ skipped+=(
 	uv_req_type_name uv_pipe_chmod uv_process_get_pid uv_get_osfhandle
 	uv_open_osfhandle uv_fs_get_type uv_fs_get_result uv_fs_get_ptr uv_fs_get_path uv_fs_get_statbuf
 	uv_ip4_addr uv_ip6_addr uv_ip4_name uv_ip6_name uv_inet_ntop uv_inet_pton uv_dlopen uv_dlclose
-	uv_dlsym uv_dlerror uv_udp_using_recvmmsg uv_fs_get_system_error
+	uv_dlsym uv_dlerror uv_udp_using_recvmmsg uv_fs_get_system_error uv_ip_name
 )
+
+if [[ ! -f deps/libuv/include/uv.h ]] ; then
+	echo "Missing deps/libuv/include/uv.h, make sure submodules have been initialized"
+	exit 1
+fi
 
 # get all public uv_ functions from uv.h
 for fn in `grep -oP "UV_EXTERN [^\(]+ uv_[^\(]+\(" deps/libuv/include/uv.h | sed 's/($//' | grep -oP "[^ ]+$"`; do

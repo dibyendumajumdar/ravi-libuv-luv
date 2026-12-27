@@ -64,7 +64,7 @@ static int sparse_rawlen(lua_State* L, int tbl) {
   tbl = lua_absindex(L, tbl);
 
   lua_pushnil(L);
-  while (lua_next(L, -2)) {
+  while (lua_next(L, tbl)) {
     if (lua_type(L, -2) == LUA_TNUMBER) {
       int idx = lua_tonumber(L, -2);
       if (floor(idx) == idx && idx >= 1) {
@@ -115,7 +115,7 @@ static int luv_spawn(lua_State* L) {
   // collected between now and when they are used in uv_spawn.
   // However, we don't need to ref args[0] since we don't pop that
   // from the stack. Note: args_refs is a LUA_NOREF-terminated array
-  // when it is non-NULL 
+  // when it is non-NULL
   if (len > 1) {
     args_refs = (int*)malloc(len * sizeof(int));
     if (args_refs)
@@ -146,7 +146,7 @@ static int luv_spawn(lua_State* L) {
     }
     for (i = 0; i < len; ++i) {
       lua_rawgeti(L, -1, i + 1);
-      // integers are assumed to be file descripters
+      // integers are assumed to be file descriptors
       if (lua_type(L, -1) == LUA_TNUMBER) {
         options.stdio[i].flags = UV_INHERIT_FD;
         options.stdio[i].data.fd = lua_tointeger(L, -1);
@@ -198,6 +198,11 @@ static int luv_spawn(lua_State* L) {
     }
     for (i = 0; i < len; ++i) {
       lua_rawgeti(L, -1, i + 1);
+      if (!lua_isstring(L, -1)) {
+        luv_clean_options(L, &options, args_refs);
+        return luaL_argerror(L, 2, "env table entries must be strings");
+      }
+
       options.env[i] = (char*)lua_tostring(L, -1);
       lua_pop(L, 1);
     }
@@ -277,7 +282,7 @@ static int luv_spawn(lua_State* L) {
   // the uv_process_t userdata doesn't get treated as the 3rd argument
   lua_settop(L, 3);
 
-  handle = (uv_process_t*)luv_newuserdata(L, sizeof(*handle));
+  handle = (uv_process_t*)luv_newuserdata(L, uv_handle_size(UV_PROCESS));
   handle->type = UV_PROCESS;
   handle->data = luv_setup_handle(L, ctx);
 
@@ -304,7 +309,9 @@ static int luv_parse_signal(lua_State* L, int slot) {
     return lua_tonumber(L, slot);
   }
   if (lua_isstring(L, slot)) {
-    return luv_sig_string_to_num(lua_tostring(L, slot));
+    int signum = luv_sig_string_to_num(lua_tostring(L, slot));
+    luaL_argcheck(L, signum, slot, "Invalid Signal name");
+    return signum;
   }
   return SIGTERM;
 }

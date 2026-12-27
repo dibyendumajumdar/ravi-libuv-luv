@@ -13,9 +13,9 @@ LUAJIT_BASE="LuaJIT-$LUAJIT_VERSION"
 
 source .ci/platform.sh
 
-LUA_HOME_DIR=$TRAVIS_BUILD_DIR/install/lua
+LUA_HOME_DIR=$GITHUB_WORKSPACE/install/lua
 
-LR_HOME_DIR=$TRAVIS_BUILD_DIR/install/luarocks
+LR_HOME_DIR=$GITHUB_WORKSPACE/install/luarocks
 
 mkdir "$HOME/.lua"
 
@@ -49,8 +49,6 @@ if [ "$LUAJIT" == "yes" ]; then
 
   if [ "$LUA" == "luajit2.1" ]; then
     git checkout v2.1;
-    # force the INSTALL_TNAME to be luajit
-    perl -i -pe 's/INSTALL_TNAME=.+/INSTALL_TNAME= luajit/' Makefile
   fi
 
   make && make install PREFIX="$LUA_HOME_DIR"
@@ -67,11 +65,14 @@ else
     curl --silent https://www.lua.org/ftp/lua-5.2.4.tar.gz | tar xz
     cd lua-5.2.4;
   elif [ "$LUA" == "lua5.3" ]; then
-    curl --silent https://www.lua.org/ftp/lua-5.3.2.tar.gz | tar xz
-    cd lua-5.3.2;
+    curl --silent https://www.lua.org/ftp/lua-5.3.6.tar.gz | tar xz
+    cd lua-5.3.6;
   elif [ "$LUA" == "lua5.4" ]; then
-    curl --silent https://www.lua.org/ftp/lua-5.4.1.tar.gz | tar xz
-    cd lua-5.4.1;
+    curl --silent https://www.lua.org/ftp/lua-5.4.4.tar.gz | tar xz
+    cd lua-5.4.4;
+  elif [ "$LUA" == "lua5.5" ]; then
+    curl --silent https://www.lua.org/ftp/lua-5.5.0.tar.gz | tar xz
+    cd lua-5.5.0;
   fi
 
   # Build Lua without backwards compatibility for testing
@@ -84,13 +85,13 @@ else
 
 fi
 
-cd "$TRAVIS_BUILD_DIR"
+cd "$GITHUB_WORKSPACE"
 
 lua -v
 
 LUAROCKS_BASE=luarocks-$LUAROCKS
 
-# retry 5 times, connection to luarocks.org seems to timeout occassionally
+# retry 5 times, connection to luarocks.org seems to timeout occasionally
 curl --silent --location --retry 5 "https://luarocks.org/releases/$LUAROCKS_BASE.tar.gz" | tar xz
 
 cd "$LUAROCKS_BASE"
@@ -118,7 +119,7 @@ make build && make install
 
 ln -s "$LR_HOME_DIR/bin/luarocks" "$HOME/.lua/luarocks"
 
-cd "$TRAVIS_BUILD_DIR"
+cd "$GITHUB_WORKSPACE"
 
 luarocks --version
 
@@ -131,7 +132,9 @@ elif [ "$LUA" == "lua5.1" ]; then
 elif [ "$LUA" == "lua5.2" ]; then
   rm -rf lua-5.2.4;
 elif [ "$LUA" == "lua5.3" ]; then
-  rm -rf lua-5.3.2;
+  rm -rf lua-5.3.6;
 elif [ "$LUA" == "lua5.4" ]; then
-  rm -rf lua-5.4.1;
+  rm -rf lua-5.4.4;
+elif [ "$LUA" == "lua5.5" ]; then
+  rm -rf lua-5.5.0;
 fi

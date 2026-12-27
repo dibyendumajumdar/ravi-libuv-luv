@@ -1,6 +1,28 @@
 local TEST_PORT = 9123
 
 return require('lib/tap')(function (test)
+  test("udp constructor invalid options", function (print, p, expect, uv)
+    for _, options in ipairs({false, {family = false}}) do
+      local ok, err = pcall(uv.new_udp, options)
+      assert(not ok and type(err) == "string")
+    end
+
+    local options = setmetatable({}, {__index = function () error("invalid options") end})
+    local ok, err = pcall(uv.new_udp, options)
+    assert(not ok and err:match("invalid options"))
+  end, "1.7.0")
+
+  test("udp constructor initialization failure", function (print, p, expect, uv)
+    local handle, err, code = uv.new_udp(-1)
+    assert(handle == nil)
+    assert(type(err) == "string" and code == "EINVAL")
+  end, "1.7.0")
+
+  test("udp constructor invalid mmsgs", function (print, p, expect, uv)
+    local ok, err = pcall(uv.new_udp, {mmsgs = false})
+    assert(not ok and err:match("mmsgs must be integer if set"))
+  end, "1.39.0")
+
   test("basic udp server and client (ipv4)", function (print, p, expect, uv)
     local server = uv.new_udp()
     assert(uv.udp_bind(server, "0.0.0.0", TEST_PORT))
@@ -174,6 +196,8 @@ return require('lib/tap')(function (test)
   local function multicast_join_test(bind_addr, multicast_addr, interface_addr)
     return function(print, p, expect, uv)
       local uvVersionGEQ = require('lib/utils').uvVersionGEQ
+      local timeout = uv.new_timer()
+      local TIMEOUT_TIME = 1000
 
       local server = assert(uv.new_udp())
       assert(uv.udp_bind(server, bind_addr, TEST_PORT))
@@ -181,6 +205,7 @@ return require('lib/tap')(function (test)
       if errname == "ENODEV" then
         print("no multicast route, skipping")
         server:close()
+        timeout:close()
         return
       elseif errname == "EADDRNOTAVAIL" and multicast_addr == "ff02::1" then
         -- OSX, BSDs, and some other platforms need %lo in their multicast/interface addr
@@ -212,12 +237,17 @@ return require('lib/tap')(function (test)
           -- note: because of this conditional close, the test will fail with an unclosed handle if recv_cb_called
           -- doesn't hit 2, so we don't need to expect(recv_cb) or assert recv_cb_called == 2
           server:close()
+          timeout:close()
         else
           -- udp_set_source_membership added in 1.32.0
           if uvVersionGEQ("1.32.0") then
             local source_addr = addr.ip
             assert(server:set_membership(multicast_addr, interface_addr, "leave"))
             _, err, errname = server:set_source_membership(multicast_addr, interface_addr, source_addr, "join")
+            -- handle 'EBUSY' error accidentally on macOS macOS CI, see https://github.com/luvit/luv/issues/704
+            while errname == 'EBUSY' do
+              _, err, errname = server:set_source_membership(multicast_addr, interface_addr, source_addr, "join")
+            end
             if errname == "ENOSYS" then
               -- not all systems support set_source_membership, so rejoin the previous group and continue on
               assert(server:set_membership(multicast_addr, interface_addr, "join"))
@@ -243,21 +273,34 @@ return require('lib/tap')(function (test)
         -- and for ipv6:
         --  ip6tables --policy OUTPUT DROP
         --  ip6tables -A OUTPUT -s ::1 -j ACCEPT
-        if err == "EPERM" then
+        --
+        -- EHOSTUNREACH was also observed on the macos CI runner
+        -- TODO: Investigate EHOSTUNREACH more: https://github.com/luvit/luv/issues/781
+        if err == "EPERM" or err == "EHOSTUNREACH" then
           print("send to multicast ip was likely denied by firewall, skipping")
           client:close()
           server:close()
+          timeout:close()
           return
         end
         assert(not err, err)
       end)))
+
+      -- some firewalls might reject incoming messages from multicast IPs,
+      -- so we need a timeout to avoid hanging forever in that scenario
+      timeout:start(TIMEOUT_TIME, 0, expect(function()
+        print("timeout (could be caused by firewall settings)")
+        client:close()
+        server:close()
+        timeout:close()
+      end, 0))
     end
   end
 
   -- TODO This might be overkill, but the multicast
   -- tests seem to rely on external interfaces being
   -- available on some platforms. So, we use this to skip
-  -- the tests when there are no relevant exernal interfaces
+  -- the tests when there are no relevant external interfaces
   -- available. Note: The Libuv multicast join test does use this
   -- same check for skipping the ipv6 test; we just expanded it to
   -- the ipv4 test as well.
@@ -273,8 +316,6 @@ return require('lib/tap')(function (test)
     return false
   end
 
-if false then
-  -- FOLLOWING TESTS HANG (upstream issue)
   test("udp multicast join ipv4", function(print, p, expect, uv)
     if not has_external_interface(uv, "inet") then
       print("no external ipv4 interface, skipping")
@@ -292,7 +333,6 @@ if false then
     local testfn = multicast_join_test("::", "ff02::1", nil)
     return testfn(print, p, expect, uv)
   end)
-end
 
   test("udp recvmmsg", function(print, p, expect, uv)
     local NUM_SENDS = 8
@@ -329,4 +369,81 @@ end
       assert(sender:try_send("PING", "127.0.0.1", TEST_PORT))
     end
   end, "1.39.0")
+
+  local function udp_try_send2_test(should_connect)
+    return function(print, p, expect, uv)
+      -- If udp_connect is called on the sender, then addr cannot be specified in any messages.
+      -- Otherwise, it *must* be specified in every message.
+      local send_addr = { ip = "127.0.0.1", port = TEST_PORT }
+      local msgs_to_send = {
+        { data = "PING", addr = send_addr },
+        { data = "PING", addr = send_addr },
+        { data = "PING", addr = send_addr },
+        -- Add in a message that goes to a different address to ensure that
+        -- messages having a different address are allowed (when not connected)
+        { data = "PING", addr = { ip = "127.0.0.1", port = TEST_PORT + 1 } },
+        { data = { "P", "I", "N", "G" }, addr = send_addr },
+      }
+      local expected_msgs = #msgs_to_send
+      if not should_connect then
+        expected_msgs = expected_msgs - 1
+      end
+      -- Remove addr from the messages if we are calling udp_connect
+      if should_connect then
+        for _,v in ipairs(msgs_to_send) do
+          v.addr = nil
+        end
+      end
+
+      local recver = uv.new_udp()
+      assert(recver:bind("0.0.0.0", TEST_PORT))
+
+      local sender = uv.new_udp()
+      if should_connect then
+        assert(uv.udp_connect(sender, send_addr.ip, send_addr.port))
+      else
+        -- bind must be called; try_send2 doesn't automatically bind
+        assert(sender:bind("0.0.0.0", TEST_PORT+2))
+      end
+
+      local msgs_recved = 0
+      local recv_cb = function(err, data, addr, flags)
+        assert(not err, err)
+        p(data, addr)
+
+        -- empty callback can happen, just return early
+        if data == nil and addr == nil then
+          return
+        end
+
+        assert(addr)
+        assert(data == "PING")
+
+        msgs_recved = msgs_recved + 1
+        if msgs_recved == expected_msgs then
+          sender:close()
+          recver:close()
+        end
+      end
+
+      assert(recver:recv_start(recv_cb))
+      while #msgs_to_send > 0 do
+        local num_sent = assert(sender:try_send2(msgs_to_send))
+        print('sent '..num_sent..' out of '..#msgs_to_send..', expecting '..expected_msgs..' to be received')
+        for _=1,num_sent do
+          table.remove(msgs_to_send, 1)
+        end
+      end
+    end
+  end
+
+  test("udp try_send2 not connected", function(print, p, expect, uv)
+    local testfn = udp_try_send2_test(false)
+    return testfn(print, p, expect, uv)
+  end, "1.50.0")
+
+  test("udp try_send2 connected", function(print, p, expect, uv)
+    local testfn = udp_try_send2_test(true)
+    return testfn(print, p, expect, uv)
+  end, "1.50.0")
 end)

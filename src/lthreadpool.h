@@ -27,7 +27,13 @@ typedef struct {
   int type;
   union
   {
-    lua_Number num;
+    struct {
+      int isinteger;
+      union {
+        lua_Number n;
+        lua_Integer i;
+      } value;
+    } num;
     int boolean;
     struct {
       const char* base;
@@ -46,7 +52,6 @@ typedef struct {
   int argc;
   int flags;          // control gc
 
-  lua_State *L;
   luv_val_t argv[LUV_THREAD_MAXNUM_ARG];
 } luv_thread_arg_t;
 

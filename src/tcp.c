@@ -27,13 +27,9 @@ static int luv_new_tcp(lua_State* L) {
   int ret;
   luv_ctx_t* ctx = luv_context(L);
   lua_settop(L, 1);
-  handle = (uv_tcp_t*)luv_newuserdata(L, sizeof(*handle));
 #if LUV_UV_VERSION_GEQ(1, 7, 0)
-  if (lua_isnoneornil(L, 1)) {
-    ret = uv_tcp_init(ctx->loop, handle);
-  }
-  else {
-    unsigned int flags = AF_UNSPEC;
+  unsigned int flags = AF_UNSPEC;
+  if (!lua_isnoneornil(L, 1)) {
     if (lua_isnumber(L, 1)) {
       flags = lua_tointeger(L, 1);
     }
@@ -47,12 +43,16 @@ static int luv_new_tcp(lua_State* L) {
     else {
       luaL_argerror(L, 1, "expected string or integer");
     }
-    ret = uv_tcp_init_ex(ctx->loop, handle, flags);
   }
+#endif
+  handle = (uv_tcp_t*)luv_newuserdata(L, uv_handle_size(UV_TCP));
+#if LUV_UV_VERSION_GEQ(1, 7, 0)
+  ret = uv_tcp_init_ex(ctx->loop, handle, flags);
 #else
   ret = uv_tcp_init(ctx->loop, handle);
 #endif
   if (ret < 0) {
+    free(handle);
     lua_pop(L, 1);
     return luv_error(L, ret);
   }
@@ -82,10 +82,21 @@ static int luv_tcp_keepalive(lua_State* L) {
   unsigned int delay = 0;
   luaL_checktype(L, 2, LUA_TBOOLEAN);
   enable = lua_toboolean(L, 2);
+  #if LUV_UV_VERSION_GEQ(1, 52, 0)
+  unsigned int intvl = 1; // defaults chosen in uv_tcp_keepalive on libuv 1.52.0
+  unsigned int cnt = 10; // defaults chosen in uv_tcp_keepalive on libuv 1.52.0
+  if (enable) {
+    delay = luaL_checkinteger(L, 3);
+    intvl = luaL_optinteger(L, 4, intvl);
+    cnt = luaL_optinteger(L, 5, cnt);
+  }
+  ret = uv_tcp_keepalive_ex(handle, enable, delay, intvl, cnt);
+  #else
   if (enable) {
     delay = luaL_checkinteger(L, 3);
   }
   ret = uv_tcp_keepalive(handle, enable, delay);
+  #endif
   return luv_result(L, ret);
 }
 
@@ -100,7 +111,7 @@ static int luv_tcp_simultaneous_accepts(lua_State* L) {
 
 static int luv_tcp_bind(lua_State* L) {
   uv_tcp_t* handle = luv_check_tcp(L, 1);
-  const char* host = luaL_checkstring(L, 2);
+  const char* host = luv_check_cstring(L, 2);
   int port = luaL_checkinteger(L, 3);
   unsigned int flags = 0;
   struct sockaddr_storage addr;
@@ -113,6 +124,11 @@ static int luv_tcp_bind(lua_State* L) {
     lua_getfield(L, 4, "ipv6only");
     if (lua_toboolean(L, -1)) flags |= UV_TCP_IPV6ONLY;
     lua_pop(L, 1);
+#if LUV_UV_VERSION_GEQ(1, 49, 0)
+    lua_getfield(L, 4, "reuseport");
+    if (lua_toboolean(L, -1)) flags |= UV_TCP_REUSEPORT;
+    lua_pop(L, 1);
+#endif
   }
   ret = uv_tcp_bind(handle, (struct sockaddr*)&addr, flags);
   return luv_result(L, ret);
@@ -121,18 +137,21 @@ static int luv_tcp_bind(lua_State* L) {
 static void parse_sockaddr(lua_State* L, struct sockaddr_storage* address) {
   char ip[INET6_ADDRSTRLEN];
   int port = 0;
+  const struct sockaddr* addr = (const struct sockaddr*)address;
   lua_newtable(L);
-  if (address->ss_family == AF_INET) {
+  if (addr->sa_family == AF_INET) {
     struct sockaddr_in* addrin = (struct sockaddr_in*)address;
     uv_inet_ntop(AF_INET, &(addrin->sin_addr), ip, INET6_ADDRSTRLEN);
     port = ntohs(addrin->sin_port);
-  } else if (address->ss_family == AF_INET6) {
+  } else if (addr->sa_family == AF_INET6) {
     struct sockaddr_in6* addrin6 = (struct sockaddr_in6*)address;
     uv_inet_ntop(AF_INET6, &(addrin6->sin6_addr), ip, INET6_ADDRSTRLEN);
     port = ntohs(addrin6->sin6_port);
+  } else {
+    ip[0] = '\0';
   }
 
-  lua_pushstring(L, luv_af_num_to_string(address->ss_family));
+  lua_pushstring(L, luv_af_num_to_string(addr->sa_family));
   lua_setfield(L, -2, "family");
   lua_pushinteger(L, port);
   lua_setfield(L, -2, "port");
@@ -178,7 +197,7 @@ static int luv_write_queue_size(lua_State* L) {
 
 static int luv_tcp_connect(lua_State* L) {
   uv_tcp_t* handle = luv_check_tcp(L, 1);
-  const char* host = luaL_checkstring(L, 2);
+  const char* host = luv_check_cstring(L, 2);
   int port = luaL_checkinteger(L, 3);
   struct sockaddr_storage addr;
   uv_connect_t* req;
@@ -190,7 +209,7 @@ static int luv_tcp_connect(lua_State* L) {
   }
   ref = luv_check_continuation(L, 4);
 
-  req = (uv_connect_t*)lua_newuserdata(L, sizeof(*req));
+  req = (uv_connect_t*)lua_newuserdata(L, uv_req_size(UV_CONNECT));
   req->data = luv_setup_req(L, lhandle->ctx, ref);
   ret = uv_tcp_connect(req, handle, (struct sockaddr*)&addr, luv_connect_cb);
   if (ret < 0) {

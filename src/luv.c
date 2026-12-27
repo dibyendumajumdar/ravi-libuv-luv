@@ -21,34 +21,35 @@
 #endif
 #include "luv.h"
 
-#include "util.c"
-#include "lhandle.c"
-#include "lreq.c"
-#include "loop.c"
-#include "req.c"
-#include "handle.c"
-#include "timer.c"
-#include "prepare.c"
-#include "check.c"
-#include "idle.c"
 #include "async.c"
-#include "poll.c"
-#include "signal.c"
-#include "process.c"
-#include "stream.c"
-#include "tcp.c"
-#include "pipe.c"
-#include "tty.c"
-#include "udp.c"
+#include "check.c"
+#include "constants.c"
+#include "dns.c"
+#include "fs.c"
 #include "fs_event.c"
 #include "fs_poll.c"
-#include "fs.c"
-#include "dns.c"
-#include "thread.c"
-#include "work.c"
-#include "misc.c"
-#include "constants.c"
+#include "handle.c"
+#include "idle.c"
+#include "lhandle.c"
+#include "loop.c"
+#include "lreq.c"
 #include "metrics.c"
+#include "misc.c"
+#include "pipe.c"
+#include "poll.c"
+#include "prepare.c"
+#include "process.c"
+#include "req.c"
+#include "signal.c"
+#include "stream.c"
+#include "tcp.c"
+#include "synch.c"
+#include "thread.c"
+#include "timer.c"
+#include "tty.c"
+#include "udp.c"
+#include "util.c"
+#include "work.c"
 
 static const luaL_Reg luv_functions[] = {
   // loop.c
@@ -70,6 +71,9 @@ static const luaL_Reg luv_functions[] = {
   {"cancel", luv_cancel},
 #if LUV_UV_VERSION_GEQ(1, 19, 0)
   {"req_get_type", luv_req_get_type},
+#endif
+#if LUV_UV_VERSION_GEQ(1, 53, 0)
+  {"write_nwritten", luv_write_nwritten},
 #endif
 
   // handle.c
@@ -148,6 +152,9 @@ static const luaL_Reg luv_functions[] = {
   {"write", luv_write},
   {"write2", luv_write2},
   {"try_write", luv_try_write},
+#if LUV_UV_VERSION_GEQ(1, 42, 0)
+  {"try_write2", luv_try_write2},
+#endif
   {"is_readable", luv_is_readable},
   {"is_writable", luv_is_writable},
   {"stream_set_blocking", luv_stream_set_blocking},
@@ -181,6 +188,10 @@ static const luaL_Reg luv_functions[] = {
   {"pipe_chmod", luv_pipe_chmod},
 #endif
   {"pipe_connect", luv_pipe_connect},
+#if LUV_UV_VERSION_GEQ(1, 46, 0)
+  {"pipe_bind2", luv_pipe_bind2},
+  {"pipe_connect2", luv_pipe_connect2},
+#endif
   {"pipe_getsockname", luv_pipe_getsockname},
 #if LUV_UV_VERSION_GEQ(1, 3, 0)
   {"pipe_getpeername", luv_pipe_getpeername},
@@ -220,6 +231,9 @@ static const luaL_Reg luv_functions[] = {
   {"udp_set_ttl", luv_udp_set_ttl},
   {"udp_send", luv_udp_send},
   {"udp_try_send", luv_udp_try_send},
+#if LUV_UV_VERSION_GEQ(1, 50, 0)
+  {"udp_try_send2", luv_udp_try_send2},
+#endif
   {"udp_recv_start", luv_udp_recv_start},
   {"udp_recv_stop", luv_udp_recv_stop},
 #if LUV_UV_VERSION_GEQ(1, 27, 0)
@@ -303,6 +317,9 @@ static const luaL_Reg luv_functions[] = {
   {"os_tmpdir", luv_os_tmpdir},
   {"os_get_passwd", luv_os_get_passwd},
 #endif
+#if LUV_UV_VERSION_GEQ(1, 44, 0)
+  {"available_parallelism", luv_available_parallelism},
+#endif
   {"cpu_info", luv_cpu_info},
   {"cwd", luv_cwd},
   {"exepath", luv_exepath},
@@ -320,6 +337,9 @@ static const luaL_Reg luv_functions[] = {
   {"setgid", luv_setgid},
 #endif
   {"getrusage", luv_getrusage},
+#if LUV_UV_VERSION_GEQ(1, 50, 0)
+  {"getrusage_thread", luv_getrusage_thread},
+#endif
   {"guess_handle", luv_guess_handle},
   {"hrtime", luv_hrtime},
   {"interface_addresses", luv_interface_addresses},
@@ -366,12 +386,44 @@ static const luaL_Reg luv_functions[] = {
   {"random", luv_random},
 #endif
   {"sleep", luv_sleep},
+#if LUV_UV_VERSION_GEQ(1, 45, 0)
+  {"cpumask_size", luv_cpumask_size},
+  {"get_available_memory", luv_get_available_memory},
+  {"clock_gettime", luv_clock_gettime},
+#endif
 
   // thread.c
   {"new_thread", luv_new_thread},
   {"thread_equal", luv_thread_equal},
   {"thread_self", luv_thread_self},
   {"thread_join", luv_thread_join},
+#if LUV_UV_VERSION_GEQ(1, 45, 0)
+  {"thread_getaffinity", luv_thread_getaffinity},
+  {"thread_setaffinity", luv_thread_setaffinity},
+  {"thread_getcpu", luv_thread_getcpu},
+#endif
+#if LUV_UV_VERSION_GEQ(1, 48, 0)
+  {"thread_getpriority", luv_thread_getpriority},
+  {"thread_setpriority", luv_thread_setpriority},
+#endif
+#if LUV_UV_VERSION_GEQ(1, 50, 0)
+  {"thread_detach", luv_thread_detach},
+  {"thread_getname", luv_thread_getname},
+  {"thread_setname", luv_thread_setname},
+#endif
+
+  // synch.c
+  {"new_sem", luv_new_sem},
+  {"sem_post", luv_sem_post},
+  {"sem_wait", luv_sem_wait},
+  {"sem_trywait", luv_sem_trywait},
+
+#if LUV_UV_VERSION_GEQ(1, 49, 0)
+  {"utf16_length_as_wtf8", luv_utf16_length_as_wtf8},
+  {"utf16_to_wtf8", luv_utf16_to_wtf8},
+  {"wtf8_length_as_utf16", luv_wtf8_length_as_utf16},
+  {"wtf8_to_utf16", luv_wtf8_to_utf16},
+#endif
 
   // work.c
   {"new_work", luv_new_work},
@@ -385,6 +437,9 @@ static const luaL_Reg luv_functions[] = {
   // metrics.c
 #if LUV_UV_VERSION_GEQ(1, 39, 0)
   {"metrics_idle_time", luv_metrics_idle_time},
+#endif
+#if LUV_UV_VERSION_GEQ(1, 45, 0)
+  {"metrics_info", luv_metrics_info},
 #endif
 
   {NULL, NULL}
@@ -447,6 +502,9 @@ static const luaL_Reg luv_stream_methods[] = {
   {"write", luv_write},
   {"write2", luv_write2},
   {"try_write", luv_try_write},
+#if LUV_UV_VERSION_GEQ(1, 42, 0)
+  {"try_write2", luv_try_write2},
+#endif
   {"is_readable", luv_is_readable},
   {"is_writable", luv_is_writable},
   {"set_blocking", luv_stream_set_blocking},
@@ -463,6 +521,10 @@ static const luaL_Reg luv_pipe_methods[] = {
   {"chmod", luv_pipe_chmod},
 #endif
   {"connect", luv_pipe_connect},
+#if LUV_UV_VERSION_GEQ(1, 46, 0)
+  {"bind2", luv_pipe_bind2},
+  {"connect2", luv_pipe_connect2},
+#endif
   {"getsockname", luv_pipe_getsockname},
 #if LUV_UV_VERSION_GEQ(1, 3, 0)
   {"getpeername", luv_pipe_getpeername},
@@ -544,6 +606,9 @@ static const luaL_Reg luv_udp_methods[] = {
   {"set_ttl", luv_udp_set_ttl},
   {"send", luv_udp_send},
   {"try_send", luv_udp_try_send},
+#if LUV_UV_VERSION_GEQ(1, 50, 0)
+  {"try_send2", luv_udp_try_send2},
+#endif
   {"recv_start", luv_udp_recv_start},
   {"recv_stop", luv_udp_recv_stop},
 #if LUV_UV_VERSION_GEQ(1, 27, 0)
@@ -629,6 +694,9 @@ static const luaL_Reg luv_req_methods[] = {
 #if LUV_UV_VERSION_GEQ(1, 19, 0)
   {"get_type", luv_req_get_type},
 #endif
+#if LUV_UV_VERSION_GEQ(1, 53, 0)
+  {"nwritten", luv_write_nwritten},
+#endif
   {NULL, NULL}
 };
 
@@ -639,6 +707,16 @@ static void luv_req_init(lua_State* L) {
   luaL_newlib(L, luv_req_methods);
   lua_setfield(L, -2, "__index");
   lua_pop(L, 1);
+
+  // Only used for luv_fs_scandir_t
+  luaL_newmetatable(L, "uv_fs_scandir");
+  lua_pushcfunction(L, luv_req_tostring);
+  lua_setfield(L, -2, "__tostring");
+  luaL_newlib(L, luv_req_methods);
+  lua_setfield(L, -2, "__index");
+  lua_pushcfunction(L, luv_fs_gc);
+  lua_setfield(L, -2, "__gc");
+  lua_pop(L, 1);
 }
 
 // Call lua function, will pop nargs values from top of vm stack and push some
@@ -647,6 +725,7 @@ static void luv_req_init(lua_State* L) {
 LUALIB_API int luv_cfpcall(lua_State* L, int nargs, int nresult, int flags) {
   int ret, top, errfunc;
 
+  top  = lua_gettop(L);
   // Get the traceback function in case of error
   if ((flags & (LUVF_CALLBACK_NOTRACEBACK|LUVF_CALLBACK_NOERRMSG) ) == 0)
   {
@@ -657,15 +736,17 @@ LUALIB_API int luv_cfpcall(lua_State* L, int nargs, int nresult, int flags) {
     errfunc -= (nargs+1);
   }else
     errfunc = 0;
-  top  = lua_gettop(L);
 
   ret = lua_pcall(L, nargs, nresult, errfunc);
   switch (ret) {
   case LUA_OK:
     break;
   case LUA_ERRMEM:
-    if ((flags & LUVF_CALLBACK_NOERRMSG) == 0)
-      fprintf(stderr, "System Error: %s\n", lua_tostring(L, -1));
+    if ((flags & LUVF_CALLBACK_NOERRMSG) == 0) {
+      fprintf(stderr, "System Error: %s\n",
+              luaL_tolstring(L, lua_absindex(L, -1), NULL));
+      lua_pop(L, 1); // Remove error string pushed by luaL_tolstring()
+    }
     if ((flags & LUVF_CALLBACK_NOEXIT) == 0)
       exit(-1);
     lua_pop(L, 1);
@@ -674,8 +755,11 @@ LUALIB_API int luv_cfpcall(lua_State* L, int nargs, int nresult, int flags) {
   case LUA_ERRRUN:
   case LUA_ERRERR:
   default:
-    if ((flags & LUVF_CALLBACK_NOERRMSG) == 0)
-      fprintf(stderr, "Uncaught Error: %s\n", lua_tostring(L, -1));
+    if ((flags & LUVF_CALLBACK_NOERRMSG) == 0) {
+      fprintf(stderr, "Uncaught Error: %s\n",
+              luaL_tolstring(L, lua_absindex(L, -1), NULL));
+      lua_pop(L, 1); // Remove error string pushed by luaL_tolstring()
+    }
     if ((flags & LUVF_CALLBACK_NOEXIT) == 0)
       exit(-1);
     lua_pop(L, 1);
@@ -694,6 +778,15 @@ LUALIB_API int luv_cfpcall(lua_State* L, int nargs, int nresult, int flags) {
   return ret;
 }
 
+// Call lua c function in protected mode. When error occurs, it will print
+// error message to stderr, and memory allocation error will cause exit.
+LUALIB_API int luv_cfcpcall(lua_State* L, lua_CFunction func, void * ud, int flags) {
+  lua_pushcfunction(L, func);
+  lua_pushlightuserdata(L, ud);
+  int ret = luv_cfpcall(L, 1, 0, flags);
+  return ret;
+}
+
 // TODO: see if we can avoid using a string key for this to increase performance
 static const char* luv_ctx_key = "luv_context";
 
@@ -708,6 +801,9 @@ LUALIB_API luv_ctx_t* luv_context(lua_State* L) {
     ctx = (luv_ctx_t*)lua_newuserdata(L, sizeof(*ctx));
     memset(ctx, 0, sizeof(*ctx));
     lua_rawset(L, LUA_REGISTRYINDEX);
+    // create table to contain internal handle
+    lua_newtable(L);
+    lua_setfield(L, LUA_REGISTRYINDEX, luv_handle_key);
   } else {
     ctx = (luv_ctx_t*)lua_touserdata(L, -1);
   }
@@ -735,7 +831,19 @@ LUALIB_API void luv_set_loop(lua_State* L, uv_loop_t* loop) {
 // Set an external event callback routine, before luaopen_luv
 LUALIB_API void luv_set_callback(lua_State* L, luv_CFpcall pcall) {
   luv_ctx_t* ctx = luv_context(L);
-  ctx->pcall = pcall;
+  ctx->cb_pcall = pcall;
+}
+
+// Set an external thread routine, before luaopen_luv
+LUALIB_API void luv_set_thread(lua_State* L, luv_CFpcall pcall) {
+  luv_ctx_t* ctx = luv_context(L);
+  ctx->thrd_pcall = pcall;
+}
+
+// Set an external c thread routine, before luaopen_luv
+LUALIB_API void luv_set_cthread(lua_State* L, luv_CFcpcall cpcall) {
+  luv_ctx_t* ctx = luv_context(L);
+  ctx->thrd_cpcall = cpcall;
 }
 
 static void walk_cb(uv_handle_t *handle, void *arg)
@@ -757,10 +865,25 @@ static int loop_gc(lua_State *L) {
   while (uv_loop_close(loop)) {
     uv_run(loop, UV_RUN_DEFAULT);
   }
+  // Set the loop to NULL to allow for multiple calls
+  // of luaopen_luv, e.g. requiring 'luv', then setting
+  // package.loaded['luv'] to nil, and then requiring 'luv' again.
+  // The context lives as long as the Lua state, so it's
+  // possible it could be around for multiple loops.
+  ctx->loop = NULL;
   return 0;
 }
 
 LUALIB_API int luaopen_luv (lua_State* L) {
+#ifdef LUA_RIDX_MAINTHREAD
+  // Lua 5.2+ - resolve the main thread of the current Lua state, even if
+  // we were loaded from a different thread (which may become suspended/dead).
+  lua_geti(L, LUA_REGISTRYINDEX, LUA_RIDX_MAINTHREAD);
+  lua_State* ctxL = lua_tothread(L, -1);
+  lua_pop(L, 1);
+#else
+  lua_State* ctxL = L;
+#endif
   luv_ctx_t* ctx = luv_context(L);
 
   luaL_newlib(L, luv_functions);
@@ -788,7 +911,7 @@ LUALIB_API int luaopen_luv (lua_State* L) {
     lua_rawset(L, -3);
 
     ctx->loop = loop;
-    ctx->L = L;
+    ctx->L = ctxL;
     ctx->mode = -1;
 
     ret = uv_loop_init(loop);
@@ -797,8 +920,17 @@ LUALIB_API int luaopen_luv (lua_State* L) {
     }
   }
   // pcall is NULL, luv use default callback routine
-  if (ctx->pcall==NULL) {
-    ctx->pcall = luv_cfpcall;
+  if (ctx->cb_pcall==NULL) {
+    ctx->cb_pcall = luv_cfpcall;
+  }
+
+  // pcall is NULL, luv use default thread routine
+  if (ctx->thrd_pcall==NULL) {
+    ctx->thrd_pcall = luv_cfpcall;
+  }
+
+  if (ctx->thrd_cpcall==NULL) {
+    ctx->thrd_cpcall = luv_cfcpcall;
   }
 
   luv_req_init(L);
@@ -807,9 +939,22 @@ LUALIB_API int luaopen_luv (lua_State* L) {
   luv_dir_init(L);
 #endif
   luv_thread_init(L);
+  luv_synch_init(L);
   luv_work_init(L);
 
   luv_constants(L);
   lua_setfield(L, -2, "constants");
+
+#define XX(code, _)                 \
+  lua_pushliteral(L, #code);        \
+  lua_pushinteger(L, UV_ ## code);  \
+  lua_rawset(L, -3);
+
+  lua_newtable(L);
+  UV_ERRNO_MAP(XX)
+  lua_setfield(L, -2, "errno");
+
+#undef XX
+
   return 1;
 }
